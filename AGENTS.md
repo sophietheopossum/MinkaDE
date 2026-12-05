@@ -13,7 +13,7 @@ dual-screen "Duo" mode).
 | **MinkaShell** | AntiWebUI (Rust)           | Session shell: bar, dock, start menu, calendar/status/battery popovers, notifications. `dist/minkashell` execs `minka-keep minkashell`, which runs it from MinkaDE's one binary (`minka minkashell`), logs to `~/.local/state/minka/minkashell.log`, and restarts it when it dies (after 1, 2, 4, 8, 16, then every 30 s). There is no Quickshell fallback (24/11/2026). |
 | **MinkaMon**   | AntiWebUI (Rust)           | System monitor. `sampler-rs/` (`minkamon-sampler`) streams JSON-lines stats; main window is clickable machine schematic opening satellite instrument windows. |
 | **MinkaShot**  | AntiWebUI (Rust)           | Screenshot tool. Print arms its daemon: frozen frame + loupe crosshair → region/window capture to `~/Pictures/Screenshots/`. The command line is `minkashot full\|region\|win\|list` (`minka minkashot ...`): no overlay, no input, an exit status for each failure. `win` captures a window's own buffer through the toolkit's ext-image-copy-capture (occlusion-free, no raising). MinkaCap, its own crate until 25/11/2026, became `win` and `list`; the `MinkaCap` name went with the QML daemon that called it (26/11/2026). `minkashot daemon` is the daemon, one per session: it holds `$XDG_RUNTIME_DIR/minkashot.lock`, hears Print and answers `minkashot interactive\|cancel\|status` (exit 5 when none runs). It has the whole overlay: each output frozen under its own layer, drag, loupe, window pick, the compact md3e toolbar (delay, Window, retry, copy to the clipboard as `image/png`), the countdown, and a snackbar when a save or copy fails. The session config starts it through `/usr/lib/minka/minka-keep` (log `~/.local/state/minka/minkashot.log`, restarted like the shell). The QML tree was deleted on 26/11/2026. Packages up to minkade 0.96.0-1 install it (`/usr/share/minka/MinkaShot`) and a `/usr/bin/MinkaCap` link, and 0.96.0 starts neither. |
-| **MinkaConf**  | Quickshell/QML             | Settings utility.                                                                                                                                                                                                    |
+| **MinkaConf**  | AntiWebUI (Rust)           | Settings window: input, cursor, displays, layout and wallpaper, saved to `~/.config/minka-settings.json` and sent to the session as `settings.apply`, and default apps, set with `xdg-mime`. `minkaconf` (`minka minkaconf`) opens it, one window per session; the start menu's entry runs `/usr/lib/minka/minka-keep --once minkaconf` (log `~/.local/state/minka/minkaconf.log`). The QML tree was deleted on 5/12/2026: MinkaConf's commit 9d8be76 is the last that holds it, which the Rust comments cite by file and line, and the 0.98.0 tag the last that installs it (`/usr/share/minka/MinkaConf`, which its desktop entry no longer starts). |
 | **MinkaFX**    | Rust (wgpu)                | Guido-style overlay process (snap preview, future OSDs).                                                                                                                                                             |
 | **Proustite**  | QML singleton + Rust crate | **Shared palette.** Named after "ruby silver" mineral (scarlet that light tarnishes black) — spiritual successor to Eternal Darkness theme. The `proustite` crate gives the AntiWebUI apps the same tokens, read from `Proustite.qml` at build time.                                                                          |
 | **MinkaLink**  | QML singleton              | Shared NDJSON IPC client (`ShojiClient`) for ShojiWM socket. QML sibling of MinkaIPC.                                                                                                                                |
@@ -28,14 +28,14 @@ XWayland bridge.
 
 - **No literal colors in widgets** — every color goes through `Theme` token. Each
   AntiWebUI app's `theme.rs` adds its own tokens to the `proustite` crate's (MinkaShot's scrim);
-  each QML app still to be ported has a `services/Theme.qml` facade doing the same
-  (MinkaLedger's `seriesPalette`).
+  the one QML app still to be ported, MinkaLedger's window, has a `services/Theme.qml` facade
+  doing the same (its `seriesPalette`).
 - `red` is `#FF0000`; the old MinkaMon `glow` token merged into `red`.
-- **Shared submodules are consumed via symlink into each QML app's config root**
-  (`MinkaConf/Proustite -> ../Proustite`; `MinkaLedger/ui` links MinkaLink too). Quickshell
+- **Shared submodules are consumed via symlink into a QML app's config root**
+  (`MinkaLedger/ui/Proustite -> ../../Proustite`, and `MinkaLink` the same way). Quickshell
   only honours qmldir singleton registration for paths *inside* the shell root, so
-  `import "../Proustite"` works but `import "../../Proustite"` loads files as plain components
-  (undefined tokens).
+  `import "../Proustite"` (the link, from `ui/services/`) works but an import that leaves the
+  root (`../../../Proustite` from there) loads files as plain components (undefined tokens).
 - **Never name shared singleton after a Qt type** — QtQuick's built-in `Palette`
   silently shadowed our singleton; that's why it's `Proustite`, not `Palette`.
 
@@ -72,9 +72,10 @@ Stated by Sophie on 17/11/2026, for apps as they move from Quickshell to AntiWeb
   MinkaSyu get restyled this way; MinkaLedger, MinkaShot and MinkaConf move to AntiWebUI. Write
   no new QML.
 - **No more Quickshell (24/11/2026, her call):** "port the unported apps to antiwebui, no more
-  quickshell". MinkaShot is ported and its QML tree deleted (26/11/2026). MinkaConf and
-  MinkaLedger's window are being ported, and then every QML tree, fallback path and Quickshell
-  dependency goes, MinkaShell's included ("minkashell should not fallback to quickshell").
+  quickshell". MinkaShot is ported and its QML tree deleted (26/11/2026), and so is MinkaConf
+  (5/12/2026). MinkaLedger's window is what is left to port, and then every QML tree, fallback
+  path and Quickshell dependency goes, MinkaShell's included ("minkashell should not fallback to
+  quickshell").
 - **Font: Roboto Flex everywhere** (17/11/2026: "let's go with roboto flex everywhere"), for
   all proportional text in MinkaDE's own UI. Monospace text stays monospace. Noto Sans remains
   the fallback, and Noto's CJK and emoji fonts still cover what Roboto Flex lacks.
@@ -86,7 +87,7 @@ Stated by Sophie on 17/11/2026, for apps as they move from Quickshell to AntiWeb
 **AntiWebUI is the `AntiWebUI/` submodule** (Sophie's fork; `upstream` is bea4dev) since
 18/11/2026. Apps depend on it by path (`../AntiWebUI/src/anti-webui`, `.../anti-webui-md3e`), so
 they all build one revision, and a missing or awkward widget is fixed there. MinkaShell, MinkaMon,
-MinkaSyu, MinkaShot, the `minkaconf` crate (MinkaConf's port) and `tools/md3e-trial` are on it.
+MinkaSyu, MinkaShot, MinkaConf and `tools/md3e-trial` are on it.
 
 **MinkaDE's own Rust crates are one Cargo workspace** (`Cargo.toml` at the top, 23/11/2026), so
 they share one `Cargo.lock` and one `target/`, and a dependency is built once for every app that
@@ -211,8 +212,8 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
 ## Build / lint / run
 
 ```sh
-# Lint QML (MinkaConf and MinkaLedger's ui/ until their ports land; from the
-# app's dir). ABSOLUTE path: qt5-declarative owned /usr/bin/qmllint and was removed
+# Lint QML (MinkaLedger's ui/, the one QML app left, until its port lands; from
+# that dir). ABSOLUTE path: qt5-declarative owned /usr/bin/qmllint and was removed
 # 29/8/2026, so there is no qmllint on PATH at all now. Never pipe this: like cargo below, `| head` makes $? report head, and the
 # Qt5 binary that used to be first on PATH failed with a BARE 255 and no message.
 # `find`, not globs: an app that keeps its modules in modules/<sub>/ has no `modules/*.qml`
@@ -249,13 +250,11 @@ env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$HOME/.cache/claude-builds/xdg-test \
 # and MinkaMon's launchers. `cargo test -p <crate>` tests one app's library.
 cargo build --profile release-fast -p minka
 
-# Run a Quickshell app still to be ported — ALWAYS use an ABSOLUTE path (relative `.`
-# breaks from other cwds)
-qs -p /home/seirra/Documents/src/MinkaDE/MinkaConf
-
-# Test MinkaLedger against a THROWAWAY book, never the default one. The default
-# (~/.local/share/minka-ledger/book.db) is Sophie's real finances; a probe that
-# writes there leaves accounts and imported statements mixed into her data.
+# Run the one Quickshell app still to be ported, MinkaLedger's window — ALWAYS with an
+# ABSOLUTE path (relative `.` breaks from other cwds), and against a THROWAWAY book,
+# never the default one. The default (~/.local/share/minka-ledger/book.db) is Sophie's
+# real finances; a probe that writes there leaves accounts and imported statements mixed
+# into her data.
 env MINKA_LEDGER_BIN=$PWD/target/debug/minka-ledger \
     MINKA_LEDGER_DB=$HOME/.cache/minka-ledger/test.db \
     qs -p /home/seirra/Documents/src/MinkaDE/MinkaLedger/ui
