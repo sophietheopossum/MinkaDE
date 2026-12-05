@@ -152,16 +152,20 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
   they are shared instead.
 
 - **Compact sizes exist:** call `anti_webui_md3e::set_density(Density::Compact)` before the first
-  view (28 px buttons and icon buttons, 36 px text fields, 32 px menu rows, a 40x24 switch, thin
-  sliders, a 44 px floating toolbar). Chips (32 px), checkboxes and radio buttons (48 px touch box), list rows, the search
+  view (28 px buttons and icon buttons, 36 px text fields and drawer items, 32 px menu rows, a
+  40x24 switch, thin sliders, a 44 px floating toolbar). Chips (32 px), checkboxes and radio buttons (48 px touch box), list rows, the search
   bar and the date picker have no compact size yet.
-- **The md3e text field cannot be focused from code:** the inner input's `NodeRef` (`field_ref`
-  in `components/text_field.rs`) is not public. Wanted: a way to pass one.
+- **An md3e text field can be focused from code:** give it `TextFieldStyle::input_ref(r)` and
+  call `r.focus()` (AntiWebUI 2ed16ad, 18/11/2026).
 - **The X11 backend no longer comes in uninvited:** in the fork, the workspace's `anti-webui`
   dependency has `default-features = false`, and anti-webui-md3e asks for the defaults only for
   its own examples and tests. Worth offering upstream.
-- **Component labels are always Roboto Flex** (`typography::FONT_FAMILY`, set on the text node).
-  Harmless now that Roboto Flex is MinkaDE's font.
+- **Component labels are Roboto Flex** (`typography::FONT_FAMILY`, set on the text node) unless
+  the style names another family (the fork, 28/11/2026). `font_family` on `ButtonStyle` and
+  `ChipStyle` sets the family of the label, and on `MenuStyle` that of the items. On
+  `TextFieldStyle` it sets the family of what is typed or chosen, of the placeholder, prefix and
+  suffix, and of a dropdown's menu items; the field's own label and its supporting text stay
+  Roboto Flex. Each keeps md3e's size, weight and letter spacing.
 
 ## Build / lint / run
 
