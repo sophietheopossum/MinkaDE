@@ -470,11 +470,25 @@ class MakeTarball(Checkout):
         self.assertEqual(usr["share/applications/MinkaConf.desktop"],
                          ("file", self.checkout_bytes("MinkaConf/dist/MinkaConf.desktop"), 0o644))
 
+    def test_the_shared_singletons_are_only_in_minkaledgers_tree(self):
+        """Proustite and MinkaLink are installed where the one QML tree left
+        reads them: as MinkaLedger's own copies. Beside the trees, where
+        MinkaConf's QML reached them until it was deleted (5/12/2026), there
+        is neither."""
+        with tarfile.open(self.build(VERSION)) as tar:
+            usr = describe_tar(tar, f"{ROOT}/usr")
+        for name in ("Proustite", "MinkaLink"):
+            with self.subTest(name=name):
+                self.assertIn(f"share/minka/MinkaLedger/{name}/qmldir", usr,
+                              "the path pattern is stale")
+                self.assertEqual(sorted(p for p in usr if p.split("/")[:3]
+                                        == ["share", "minka", name]), [])
+
     def test_no_tree_installs_the_crate_beside_it(self):
         """A tree under /usr/share/minka comes without the crate that sits in
         its directory: no Cargo.toml, build.rs, src or sampler-rs at its top,
-        which is what stage-usr.sh's RUST excludes leave out. MinkaShell's,
-        MinkaMon's and Proustite's crates are beside what those install."""
+        which is what stage-usr.sh's RUST excludes leave out. MinkaShell's
+        and MinkaMon's crates are beside what those install."""
         with tarfile.open(self.build(VERSION)) as tar:
             usr = describe_tar(tar, f"{ROOT}/usr")
         self.assertIn("share/minka/MinkaShell/assets/mac-glass-minimize.svg", usr,

@@ -30,11 +30,11 @@
 #                                   shell's scripts and launcher), and the one
 #                                   QML tree still installed, MinkaLedger's
 #                                   window, which has its own copies of
-#                                   Proustite and MinkaLink. The two are still
-#                                   installed beside it as well, where
-#                                   MinkaConf's QML tree reached ../Proustite
-#                                   until it was deleted (5/12/2026): no tree
-#                                   installed here reaches them there now
+#                                   Proustite and MinkaLink. The two were
+#                                   installed beside it as well, for
+#                                   MinkaConf's QML tree, which reached
+#                                   ../Proustite, until that tree was deleted
+#                                   (5/12/2026)
 #   the portal backend's D-Bus, portal and systemd files, MinkaSyu's units,
 #   MinkaThermal's unit, and the apps' desktop entries.
 set -euo pipefail
@@ -86,8 +86,6 @@ echo ">> app trees"
 RUST=(--exclude '/*/src' --exclude '/*/sampler-rs' --exclude '/*/Cargo.toml' --exclude '/*/build.rs')
 rsync -a "${EXCLUDES[@]}" "${RUST[@]}" --exclude '/*/dist' \
     MinkaShell MinkaMon "$SHARE/"
-rsync -a "${EXCLUDES[@]}" "${RUST[@]}" Proustite "$SHARE/"
-rsync -a "${EXCLUDES[@]}" MinkaLink "$SHARE/"
 install -Dm755 MinkaShell/dist/minkashell "$SHARE/MinkaShell/dist/minkashell"
 # MinkaLedger's window sits elsewhere than beside the shared singletons, so
 # -L copies what its Proustite/MinkaLink links point at.
