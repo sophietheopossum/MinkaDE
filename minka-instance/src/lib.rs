@@ -5,21 +5,31 @@
 //! and writes `<pid>\n` on every connection before anything else. A second
 //! launch connects, reads a live PID that is not its own, closes, and exits
 //! as a duplicate. The holder hears that close as [`Event::TurnedAway`]
-//! (MinkaMon and MinkaSyu raise their window on it). A client with
-//! something to ask sends one line after the PID and reads one line back
-//! ([`request`]); the holder sees it as [`Event::Request`] and answers from
-//! whichever thread it likes.
+//! (MinkaMon, MinkaSyu and MinkaConf raise their window on it; the last two
+//! on a thread that does nothing else, [`Instance::on_turned_away`]). A
+//! client with something to ask sends one line after the PID and reads one
+//! line back ([`request`]); the holder sees it as [`Event::Request`] and
+//! answers from whichever thread it likes.
 //!
 //! The PID line is the whole of the older protocol, so builds on either
 //! side of this crate recognise each other: an old probe reads the PID and
 //! closes, and an old holder writes the PID and closes.
+//!
+//! The claim lasts until the process ends, unless the holder gives it up
+//! before ([`Lock::give_up`]): MinkaConf does when its window has closed
+//! and it still has work to wait for, so that a launch in that time opens
+//! a window.
 
 use std::fmt;
 use std::io::{self, ErrorKind, Read, Write};
+use std::net::Shutdown;
+use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long a launch waits for the holder's PID line: the 1.2 s the older
@@ -48,23 +58,130 @@ pub enum Claim {
 }
 
 /// The running instance's end. The lock is held, and every connection
-/// answered with the PID, until the process exits, whether this is kept or
-/// not: dropping it only drops the events.
+/// answered with the PID, until the process exits or the claim is given up
+/// ([`Lock::give_up`]), whether this is kept or not: dropping it only drops
+/// the events.
 #[derive(Debug)]
 pub struct Instance {
     events: Receiver<Event>,
+    lock: Lock,
 }
 
 impl Instance {
     /// What clients did, as each finished. Disconnected from the start when
-    /// the app runs unguarded.
+    /// the app runs unguarded, and once the claim has been given up and the
+    /// last client has finished.
     pub fn events(&self) -> &Receiver<Event> {
         &self.events
     }
 
+    /// The claim apart from its events: what gives it up before the process
+    /// ends. It can be taken before this `Instance` goes to the thread that
+    /// reads its events ([`Instance::on_turned_away`]) and used from any
+    /// other.
+    pub fn lock(&self) -> Lock {
+        self.lock.clone()
+    }
+
+    /// Runs `turned_away` for each launch that is turned away from now on
+    /// ([`Event::TurnedAway`]), one after another on a thread of its own
+    /// named `thread`, until the process ends or the claim has been given
+    /// up. For an app whose whole answer to a second launch is to raise its
+    /// window, which waits for the compositor and so is kept off the
+    /// thread that draws. A request is not for such an app: it is dropped,
+    /// which closes its connection. Unguarded there are no events, and the
+    /// thread ends at once.
+    ///
+    /// The error is the thread's, which could not be started. The claim is
+    /// held all the same, and its events are dropped.
+    pub fn on_turned_away(
+        self,
+        thread: &str,
+        mut turned_away: impl FnMut() + Send + 'static,
+    ) -> io::Result<()> {
+        std::thread::Builder::new()
+            .name(thread.to_owned())
+            .spawn(move || {
+                for event in self.events() {
+                    if let Event::TurnedAway = event {
+                        turned_away();
+                    }
+                }
+            })
+            .map(drop)
+    }
+
     fn unguarded() -> Self {
         let (_, events) = sync_channel(0);
-        Self { events }
+        Self {
+            events,
+            lock: Lock { held: None },
+        }
+    }
+}
+
+/// A claim apart from its events ([`Instance::lock`]). Dropping it gives
+/// nothing up.
+#[derive(Clone, Debug)]
+pub struct Lock {
+    /// None when the app runs unguarded: there is no claim to give up.
+    held: Option<Arc<Held>>,
+}
+
+/// What a claim's [`Lock`]s share with the thread that accepts on it.
+#[derive(Debug)]
+struct Held {
+    /// The app's name, for the log.
+    name: String,
+    /// Set before the listening socket is shut down, so that the accepting
+    /// thread, which the shutdown wakes, knows to end.
+    given_up: AtomicBool,
+    /// The listening socket, which the accepting thread has too. Taken by
+    /// the give-up, so the socket closes when that thread ends.
+    listener: Mutex<Option<Arc<UnixListener>>>,
+}
+
+impl Lock {
+    /// Gives the claim up before the process ends, and leaves the lock as
+    /// the end of the process would: nothing accepts on it any more, and
+    /// its file stays for the next launch, which finds that nothing listens
+    /// there, replaces it and is the instance ([`claim`]). That holds from
+    /// the moment this returns. A connection made before it is still
+    /// answered with the PID and heard as an event, so a launch that got
+    /// in first is a duplicate yet; after the last of them the events are
+    /// disconnected.
+    ///
+    /// For an app that goes on working once it is no instance to a new
+    /// launch: MinkaConf, whose window has closed. A claim given up stays
+    /// given up, and a second call, or one on an app that runs unguarded,
+    /// does nothing.
+    pub fn give_up(&self) {
+        let Some(held) = &self.held else {
+            return;
+        };
+        // Kept until the socket is shut down, so a call from another
+        // thread at the same time returns no sooner.
+        let mut listener = held.listener.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(listening) = listener.as_ref() else {
+            return;
+        };
+        // std can shut down a stream and not a listener, so the listening
+        // socket is taken for a stream through a second descriptor, which
+        // closes again here. Shut down for reading, the socket refuses
+        // every connect from then on, and the accept the other thread
+        // waits in gives the connections made before and then fails
+        // (EINVAL, net/unix/af_unix.c, `unix_accept`), where that thread
+        // finds the flag and ends.
+        match listening.as_fd().try_clone_to_owned() {
+            Ok(socket) => {
+                held.given_up.store(true, Ordering::SeqCst);
+                let _ = UnixStream::from(socket).shutdown(Shutdown::Both);
+                *listener = None;
+            }
+            // Out of descriptors: the claim stays as it was, and can be
+            // given up later.
+            Err(e) => minka_note::note!("{}: the lock could not be given up: {e}", held.name),
+        }
     }
 }
 
@@ -197,19 +314,41 @@ fn probe(path: &Path, own: u32) -> Probe {
 fn serve(listener: UnixListener, name: &str, pid: u32) -> Claim {
     let (events, receiver) = sync_channel(QUEUE);
     let thread_name = format!("{name}-instance");
+    let listener = Arc::new(listener);
+    let held = Arc::new(Held {
+        name: name.to_owned(),
+        given_up: AtomicBool::new(false),
+        listener: Mutex::new(Some(listener.clone())),
+    });
+    let theirs = held.clone();
     let spawned = std::thread::Builder::new()
         .name(thread_name.clone())
-        .spawn(move || accept(listener, &thread_name, pid, events));
+        .spawn(move || accept(&listener, &thread_name, pid, events, &theirs));
     match spawned {
-        Ok(_) => Claim::Primary(Instance { events: receiver }),
+        Ok(_) => Claim::Primary(Instance {
+            events: receiver,
+            lock: Lock { held: Some(held) },
+        }),
         Err(e) => unguarded(name, e),
     }
 }
 
-fn accept(listener: UnixListener, thread_name: &str, pid: u32, events: SyncSender<Event>) {
+fn accept(
+    listener: &UnixListener,
+    thread_name: &str,
+    pid: u32,
+    events: SyncSender<Event>,
+    held: &Held,
+) {
     let pid_line = format!("{pid}\n");
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else {
+            // The claim was given up: the socket was shut down, which is
+            // what failed the accept, and no connection will come again.
+            // Returning closes the socket.
+            if held.given_up.load(Ordering::SeqCst) {
+                return;
+            }
             // Out of descriptors, for one: wait rather than spin.
             std::thread::sleep(Duration::from_millis(100));
             continue;
@@ -604,6 +743,228 @@ mod tests {
         assert!(is_duplicate(&dir.lock()));
         let result = request_at(&dir.lock(), "status", Duration::from_secs(5));
         assert!(matches!(result, Err(RequestError::HungUp)), "{result:?}");
+    }
+
+    /// The next claim of `path` by another process: the instance, or a
+    /// duplicate of the one that holds it.
+    fn next_holder(path: &Path) -> Option<Instance> {
+        match claim_at(path, "test", HOLDER) {
+            Claim::Primary(instance) => Some(instance),
+            Claim::Duplicate => None,
+        }
+    }
+
+    /// Whether `instance` runs with the guard: an unguarded one has no
+    /// claim, and its events are disconnected from the start.
+    fn is_guarded(instance: &Instance) -> bool {
+        instance.lock.held.is_some()
+    }
+
+    #[test]
+    fn a_claim_given_up_is_free_for_the_next_launch() {
+        let dir = Dir::new();
+        let instance = holder(&dir.lock());
+        // Held: a launch is a duplicate, and is heard.
+        assert!(is_duplicate(&dir.lock()));
+        assert!(matches!(next(&instance), Event::TurnedAway));
+
+        instance.lock().give_up();
+        // The file is left, as the end of the process leaves it, and
+        // nothing listens on it.
+        assert!(matches!(probe(&dir.lock(), 0), Probe::Nobody));
+        assert!(
+            std::fs::symlink_metadata(dir.lock()).is_ok_and(|meta| meta.file_type().is_socket())
+        );
+        // The thread that accepted has ended, so the events are
+        // disconnected: nothing more will come.
+        let ended = instance.events().recv_timeout(Duration::from_secs(5));
+        assert!(
+            matches!(ended, Err(std::sync::mpsc::RecvTimeoutError::Disconnected)),
+            "{ended:?}"
+        );
+
+        // The next launch is the instance, with the guard, and holds the
+        // lock as any other.
+        let second = next_holder(&dir.lock()).expect("the lock was given up");
+        assert!(is_guarded(&second));
+        assert!(is_duplicate(&dir.lock()));
+        assert!(matches!(next(&second), Event::TurnedAway));
+    }
+
+    /// What `Lock::give_up` relies on in the kernel: a listening socket
+    /// that is shut down still gives the connections made before, then
+    /// fails its accept, and refuses every connect after.
+    #[test]
+    fn a_listening_socket_shut_down_gives_what_was_connected_and_refuses_the_rest() {
+        let dir = Dir::new();
+        let listener = UnixListener::bind(dir.lock()).unwrap();
+        let _early = UnixStream::connect(dir.lock()).unwrap();
+        let socket = listener.as_fd().try_clone_to_owned().unwrap();
+        UnixStream::from(socket).shutdown(Shutdown::Both).unwrap();
+        // On a thread, so an accept that the shutdown did not wake fails
+        // the test and does not hang it.
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let first = listener.accept().map(drop).map_err(|e| e.kind());
+            let second = listener.accept().map(drop).map_err(|e| e.kind());
+            let _ = tell.send((first, second));
+        });
+        let (first, second) = told
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the accept was not woken");
+        assert_eq!(first, Ok(()));
+        assert_eq!(second, Err(ErrorKind::InvalidInput));
+        let refused = UnixStream::connect(dir.lock()).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::ConnectionRefused, "{refused}");
+    }
+
+    #[test]
+    fn a_launch_that_got_in_before_the_give_up_is_still_heard() {
+        let dir = Dir::new();
+        let instance = holder(&dir.lock());
+        // Connected and silent while the claim is given up: it has its PID
+        // line, and its closing is a launch turned away.
+        let mut early = UnixStream::connect(dir.lock()).unwrap();
+        instance.lock().give_up();
+        let pid = read_line(
+            &mut early,
+            &mut Vec::new(),
+            Instant::now() + Duration::from_secs(5),
+        );
+        assert_eq!(pid.unwrap().as_deref(), Some("1"));
+        drop(early);
+        assert!(matches!(next(&instance), Event::TurnedAway));
+        assert!(next_holder(&dir.lock()).is_some());
+    }
+
+    #[test]
+    fn a_request_to_a_claim_given_up_finds_nothing_running() {
+        let dir = Dir::new();
+        let instance = holder(&dir.lock());
+        instance.lock().give_up();
+        let result = request_at(&dir.lock(), "status", Duration::from_secs(5));
+        assert!(
+            matches!(result, Err(RequestError::NotRunning)),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn giving_up_twice_or_with_no_claim_does_nothing() {
+        let dir = Dir::new();
+        let instance = holder(&dir.lock());
+        let (one, other) = (instance.lock(), instance.lock());
+        one.give_up();
+        other.give_up();
+        one.give_up();
+        let second = next_holder(&dir.lock()).expect("the lock was given up");
+        // The first holder's locks do nothing to the second's claim.
+        one.give_up();
+        other.give_up();
+        assert!(is_duplicate(&dir.lock()));
+        drop(second);
+
+        // Unguarded: another kind of file is in the lock's place, and it
+        // is left alone.
+        let odd = dir.0.join("odd.lock");
+        std::fs::write(&odd, "hers").unwrap();
+        let unguarded = holder(&odd);
+        assert!(!is_guarded(&unguarded));
+        unguarded.lock().give_up();
+        assert_eq!(std::fs::read_to_string(&odd).unwrap(), "hers");
+    }
+
+    #[test]
+    fn a_lock_that_is_dropped_gives_nothing_up() {
+        let dir = Dir::new();
+        let instance = holder(&dir.lock());
+        drop(instance.lock());
+        drop(instance);
+        assert!(is_duplicate(&dir.lock()));
+    }
+
+    /// What a closure given to `on_turned_away` tells the test: each run,
+    /// with the name of the thread it ran on, and its own end.
+    #[derive(Debug, PartialEq)]
+    enum Told {
+        Ran(Option<String>),
+        Dropped,
+    }
+
+    /// Tells when the closure that holds it is dropped, which is when its
+    /// thread has ended.
+    struct TellsItsEnd(std::sync::mpsc::Sender<Told>);
+
+    impl Drop for TellsItsEnd {
+        fn drop(&mut self) {
+            let _ = self.0.send(Told::Dropped);
+        }
+    }
+
+    /// A holder of `path` whose launches turned away are told on the
+    /// channel given back, with its lock.
+    fn raising_holder(path: &Path) -> (Lock, Receiver<Told>) {
+        let instance = holder(path);
+        let lock = instance.lock();
+        let (tell, told) = std::sync::mpsc::channel();
+        let end = TellsItsEnd(tell.clone());
+        instance
+            .on_turned_away("test-raise", move || {
+                let _ = &end;
+                let thread = std::thread::current().name().map(str::to_owned);
+                let _ = tell.send(Told::Ran(thread));
+            })
+            .unwrap();
+        (lock, told)
+    }
+
+    fn told(told: &Receiver<Told>) -> Told {
+        told.recv_timeout(Duration::from_secs(5)).unwrap()
+    }
+
+    #[test]
+    fn each_launch_turned_away_runs_the_closure_on_its_named_thread() {
+        let dir = Dir::new();
+        let (_lock, heard) = raising_holder(&dir.lock());
+        let ran = || Told::Ran(Some("test-raise".into()));
+        assert!(is_duplicate(&dir.lock()));
+        assert_eq!(told(&heard), ran());
+        // A request is not for it: dropped, which the client sees as a
+        // hang-up, and the closure does not run for it.
+        let result = request_at(&dir.lock(), "status", Duration::from_secs(5));
+        assert!(matches!(result, Err(RequestError::HungUp)), "{result:?}");
+        assert!(is_duplicate(&dir.lock()));
+        assert_eq!(told(&heard), ran());
+        assert!(heard.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_thread_that_raises_ends_when_the_claim_is_given_up() {
+        let dir = Dir::new();
+        let (lock, heard) = raising_holder(&dir.lock());
+        assert!(is_duplicate(&dir.lock()));
+        assert_eq!(told(&heard), Told::Ran(Some("test-raise".into())));
+        // Given up from this thread, while the instance is with its own.
+        lock.give_up();
+        assert_eq!(told(&heard), Told::Dropped);
+        assert!(next_holder(&dir.lock()).is_some());
+    }
+
+    #[test]
+    fn an_unguarded_instance_runs_the_closure_never() {
+        let dir = Dir::new();
+        std::fs::write(dir.lock(), "hers").unwrap();
+        let instance = holder(&dir.lock());
+        let (tell, heard) = std::sync::mpsc::channel();
+        let end = TellsItsEnd(tell.clone());
+        instance
+            .on_turned_away("test-raise", move || {
+                let _ = &end;
+                let _ = tell.send(Told::Ran(None));
+            })
+            .unwrap();
+        // No events: the thread ends at once, and the closure with it.
+        assert_eq!(told(&heard), Told::Dropped);
     }
 
     /// Her running shell, read-only: connects to `minkashell.lock`, reads
