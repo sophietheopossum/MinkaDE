@@ -51,6 +51,16 @@ Stated by Sophie on 17/11/2026, for apps as they move from Quickshell to AntiWeb
   (`Proustite/src/lib.rs`) maps the Proustite tokens onto Material's colour roles, and every app
   installs it (`proustite::install()`), md3e-trial included. Near-black text on red is fine with her "for
   some parts of ui" (17/11/2026); the error colours in that mapping are Material's and undecided.
+- **Red marks what is chosen, never purple** (her pick for every app, 28/11/2026): on or active is
+  RED (switch track with a GROUND knob, slider fill and handle, focused field outline), chosen fills
+  are RED with GROUND text (chips, a menu's chosen row, the drawer's pill, checked tonal toggles),
+  and tracks and unchosen things are LINE (an unchosen tonal toggle's label stays TEXT: muted, it
+  read worse to her). Purple that only informs stays
+  (MinkaSyu's notes and links, the charging battery). Not hers: the focus ring is TEXT, so it shows
+  on a RED item. In md3e, chips, list items and the bar, rail and drawer indicators take the fork's
+  `selected_container` and `on_selected_container`, the ring `focus_indicator` (Material's values
+  unless set); a menu's chosen row is `tertiary_container`. A checked outlined toggle is TEXT, so a
+  choice is a tonal toggle.
 - **Widgets she named:** animated buttons, switches and checkboxes, sliders, chips, the animated
   progress bars (she singled these out), shapes, drag and drop, the sortable list and row, the
   navigation animations, and the date and time pickers (wanted for MinkaLedger once it moves).
@@ -281,6 +291,22 @@ minkarepo publish minkade
   half-closed connection, so a bare `socat` often returns nothing. Methods are registered
   in the Rust config's `minka/workspace_ipc.rs` (`server.handle_with_client` and
   `ipc.command`; `settings.*` in `minka/settings.rs`); there is no `windows.list`.
+  `outputs.get` (`minka/displays.rs`) gives the outputs as MinkaConf's displays page reads
+  them, and `displays.try` / `displays.keep` / `displays.undo` (`minka/tentative.rs`) hold a
+  display change on trial, which is undone at its deadline unless it is kept, or when the
+  client that asked goes away. A session has these four from config revision 6
+  (`MINKA_CONFIG_REVISION` in `minka/shared.rs`, which `minka.revision` answers).
+  The apps reach it through MinkaIPC, whose I/O thread hands each event (connected,
+  disconnected, a reply, a broadcast) to a sink the app gives it (`IpcClient::spawn_to(path,
+  sink)`, 4/12/2026; `IpcEvent::is_for` names the broadcasts an app handles). MinkaShell's,
+  MinkaMon's and MinkaConf's sinks, and that of MinkaShot's daemon (`daemon.rs`, `listen`,
+  5/12/2026), send them to the UI thread through the toolkit's
+  `ui_channel`, so each is handled as it arrives, before the next frame, and none of them polls
+  (her "please do not use the 250ms model", 4/12/2026). The shell and MinkaMon make that channel
+  in their root (`start_services`), so it outlives every layer and window; their service timers
+  (250 ms, 200 ms) keep what is periodic, MinkaMon's `workspaces.get` that renews its
+  `windows.rects` lease included. `spawn` is the same thread with a sink into a calloop channel,
+  for MinkaFX, whose own loop is a calloop one and takes the channel as an event source.
   `main.rs` only wires the `minka/` modules together, and the order of its `configure_*`
   calls is significant.
 - **Session logs in `~/.local/state/shoji_wm/logs` (`latest.log`) are UTC**, while
@@ -326,7 +352,10 @@ minkarepo publish minkade
 ## Conventions
 
 - **Dates: `d/M/yyyy`, leading zeros stripped** (e.g. `7/7/2026`).
-- Keep the **bar's IPC health dot** — deliberate design detail.
+- Keep the **bar's IPC health dot** — deliberate design detail. It is one disc for both apps that
+  show it, `proustite::session_dot` (`Proustite/src/lib.rs`): MinkaShell's bar and Duo side
+  column (`bar::health_dot`) and MinkaConf's column, which adds its caption (`frame.rs`,
+  `health`).
 - **Sophie commits edits in real time via GitKraken.** HEAD moves under you;
   every save-point may become a commit. she may format proposed edits
   ("user modified your proposed changes" = intentional; re-read before editing the region again).
