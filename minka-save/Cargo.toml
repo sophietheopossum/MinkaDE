@@ -1,0 +1,13 @@
+[package]
+name = "minka-save"
+version = "0.1.0"
+edition = "2024"
+description = "A file written whole or not at all: the temporary file, the syncs and the rename MinkaDE's apps save with"
+publish = false
+
+# std only, like minka-note. MinkaConf saves its settings file with this and
+# MinkaShot its shots; what is one app's own (which file, what a link at the
+# path means, the names a shot may take) stays in the app.
+[lib]
+path = "src/lib.rs"
+doctest = false
