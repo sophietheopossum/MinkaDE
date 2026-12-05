@@ -14,10 +14,11 @@ dual-screen "Duo" mode).
 | **MinkaMon**   | AntiWebUI (Rust)           | System monitor. `sampler-rs/` (`minkamon-sampler`) streams JSON-lines stats; main window is clickable machine schematic opening satellite instrument windows. |
 | **MinkaShot**  | AntiWebUI (Rust)           | Screenshot tool. Print arms its daemon: frozen frame + loupe crosshair → region/window capture to `~/Pictures/Screenshots/`. The command line is `minkashot full\|region\|win\|list` (`minka minkashot ...`): no overlay, no input, an exit status for each failure. `win` captures a window's own buffer through the toolkit's ext-image-copy-capture (occlusion-free, no raising). MinkaCap, its own crate until 25/11/2026, became `win` and `list`; the `MinkaCap` name went with the QML daemon that called it (26/11/2026). `minkashot daemon` is the daemon, one per session: it holds `$XDG_RUNTIME_DIR/minkashot.lock`, hears Print and answers `minkashot interactive\|cancel\|status` (exit 5 when none runs). It has the whole overlay: each output frozen under its own layer, drag, loupe, window pick, the compact md3e toolbar (delay, Window, retry, copy to the clipboard as `image/png`), the countdown, and a snackbar when a save or copy fails. The session config starts it through `/usr/lib/minka/minka-keep` (log `~/.local/state/minka/minkashot.log`, restarted like the shell). The QML tree was deleted on 26/11/2026. Packages up to minkade 0.96.0-1 install it (`/usr/share/minka/MinkaShot`) and a `/usr/bin/MinkaCap` link, and 0.96.0 starts neither. |
 | **MinkaConf**  | AntiWebUI (Rust)           | Settings window: input, cursor, displays, layout and wallpaper, saved to `~/.config/minka-settings.json` and sent to the session as `settings.apply`, and default apps, set with `xdg-mime`. `minkaconf` (`minka minkaconf`) opens it, one window per session; the start menu's entry runs `/usr/lib/minka/minka-keep --once minkaconf` (log `~/.local/state/minka/minkaconf.log`). The QML tree was deleted on 5/12/2026: MinkaConf's commit 9d8be76 is the last that holds it, which the Rust comments cite by file and line, and the 0.98.0 tag the last that installs it (`/usr/share/minka/MinkaConf`, which its desktop entry no longer starts). |
+| **MinkaLedger** | Rust core, Quickshell window, AntiWebUI window in progress | Personal ledger. The core (`minka-ledger`, `MinkaLedger/src`) holds the book (SQLite) and answers NDJSON on its stdio. The window is still Quickshell (`ui/`, what the desktop entry starts). Its port is `MinkaLedger/gui` (`minkaledger`, `minka minkaledger`), a skeleton since 5/12/2026: the header, the navigation and empty panels. It opens a book only when one is named (`--db FILE`, `$MINKA_LEDGER_DB` or `--default-book`) and starts the core as a child with that `--db`; with none it shows a page that says so and starts no core. |
 | **MinkaFX**    | Rust (wgpu)                | Guido-style overlay process (snap preview, future OSDs).                                                                                                                                                             |
 | **Proustite**  | QML singleton + Rust crate | **Shared palette.** Named after "ruby silver" mineral (scarlet that light tarnishes black) — spiritual successor to Eternal Darkness theme. The `proustite` crate gives the AntiWebUI apps the same tokens, read from `Proustite.qml` at build time.                                                                          |
 | **MinkaLink**  | QML singleton              | Shared NDJSON IPC client (`ShojiClient`) for ShojiWM socket. QML sibling of MinkaIPC.                                                                                                                                |
-| **MinkaIPC**   | Rust                       | Non-blocking NDJSON client crate for the ShojiWM IPC socket.                                                                                                                                                         |
+| **MinkaIPC**   | Rust                       | Non-blocking NDJSON client crate for the ShojiWM IPC socket, and (`child`) for a child process's stdio.                                                                                                                                                         |
 | **bartizan-lsp** | Rust                     | Companion LSP supplying Rust code actions clippy and rust-analyzer leave unfilled (upstream froze IDE assists Dec 2025). A dev tool, not a desktop component. Uses `ra_ap_syntax`, so fixes port to upstream assists later. |
 | **MinkaPKG**   | PKGBUILDs                  | Arch packaging for the above.                                                                                                                                                                                        |
 
@@ -87,7 +88,7 @@ Stated by Sophie on 17/11/2026, for apps as they move from Quickshell to AntiWeb
 **AntiWebUI is the `AntiWebUI/` submodule** (Sophie's fork; `upstream` is bea4dev) since
 18/11/2026. Apps depend on it by path (`../AntiWebUI/src/anti-webui`, `.../anti-webui-md3e`), so
 they all build one revision, and a missing or awkward widget is fixed there. MinkaShell, MinkaMon,
-MinkaSyu, MinkaShot, MinkaConf and `tools/md3e-trial` are on it.
+MinkaSyu, MinkaShot, MinkaConf, MinkaLedger's new window and `tools/md3e-trial` are on it.
 
 **MinkaDE's own Rust crates are one Cargo workspace** (`Cargo.toml` at the top, 23/11/2026), so
 they share one `Cargo.lock` and one `target/`, and a dependency is built once for every app that
@@ -166,6 +167,26 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
   test each step that went through. MinkaConf's settings store (`store.rs`, `replace`) and
   MinkaShot's shots (`save.rs`, whose default names never replace a shot) save with it. Which
   file, what a link at the path means and the names stay in each app.
+- **An app's own core is a child process spoken to with `minka_ipc::child::Client`**
+  (`MinkaIPC/src/child.rs`, 5/12/2026; no toolkit). The app builds the `Command` (`/proc/self/exe`
+  under the core's name). A thread reads the child's stdout and hands each reply, each broadcast
+  and at the end the exit to a sink the app gives, so nothing polls. A request gets an id and a
+  callback, an exit answers every request that waits (`Answer::Exited`), and after it a request
+  is answered at once (`Answer::NotSent`): nothing is sent twice. The child is never signalled:
+  closing its stdin lets it finish the request in hand and end. MinkaSyu's window
+  (`MinkaSyu/gui/src/core.rs`) and MinkaLedger's new one (`MinkaLedger/gui/src/core.rs`) use it.
+  The words for each failure, and whether the core is started again, stay in the app.
+- **MinkaLedger's core answers in the same process through `minka_ledger::Book`**
+  (`Book::open(path)`, `Book::call(method, params)`, 5/12/2026): the pipe's methods, through the
+  pipe's own function. It is for the window's tests and its headless pictures, which have no
+  event loop to wait on a pipe with. Opening a book brings it up to that build's format, so it is
+  for throwaway books; a running window talks to the core over its stdio.
+- **NEVER start the ledger's core by hand without `--db`** (`minka-ledger`, `minka minka-ledger`):
+  with no `--db` and no `$MINKA_LEDGER_DB` it opens Sophie's real book. The window is
+  `minkaledger`, one hyphen away, and refuses when no book is named. To look at the window, draw
+  it: `minkaledger --shot VIEW FILE.png` takes its data from a `Book` under
+  `$XDG_CACHE_HOME/minka-ledger/`, starts no core and claims no lock. Point `XDG_CACHE_HOME`,
+  `XDG_DATA_HOME` and `XDG_RUNTIME_DIR` at scratch directories for it.
 - **Session apps are kept running by `packaging/minka-keep`** (25/11/2026), installed as
   `/usr/lib/minka/minka-keep`. `minka-keep NAME [ARG...]` runs `minka NAME ARG...` (`$MINKA_BIN`,
   else `/usr/bin/minka`, else a build in the checkout it sits in), logs to
@@ -261,6 +282,9 @@ env MINKA_LEDGER_BIN=$PWD/target/debug/minka-ledger \
 # and for the core alone (target/debug/minka-ledger is the crate's own small binary,
 # which exists for its tests and for this; `cargo build -p minka-ledger` makes it):
 ./target/debug/minka-ledger --db ~/.cache/minka-ledger/test.db    # from MinkaDE/
+# The Rust window that is replacing it (MinkaLedger/gui, a skeleton since 5/12/2026) opens a
+# book only when one is named. A throwaway book for it as well:
+MINKA_LEDGER_DB=$HOME/.cache/minka-ledger/try.db target/release-fast/minka minkaledger
 
 # MinkaLedger ships a NEW CORE METHOD? Her window runs the package's /usr/bin/minka-ledger,
 # so a method added and tested against a checkout build answers "no such method: <name>"
