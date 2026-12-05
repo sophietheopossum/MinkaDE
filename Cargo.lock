@@ -3063,6 +3063,7 @@ dependencies = [
  "minka-syu-gui",
  "minka-thermal",
  "minkaconf",
+ "minkaledger",
  "minkamon",
  "minkamon-sampler",
  "minkashell",
@@ -3155,6 +3156,21 @@ dependencies = [
  "proustite",
  "serde_json",
  "xcursor",
+]
+
+[[package]]
+name = "minkaledger"
+version = "0.1.0"
+dependencies = [
+ "MinkaIPC",
+ "anti-webui",
+ "anti-webui-md3e",
+ "chrono",
+ "minka-instance",
+ "minka-ledger",
+ "minka-note",
+ "proustite",
+ "serde_json",
 ]
 
 [[package]]

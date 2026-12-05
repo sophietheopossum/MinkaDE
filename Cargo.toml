@@ -22,6 +22,7 @@ members = [
     "MinkaFX",
     "MinkaIPC",
     "MinkaLedger",
+    "MinkaLedger/gui",
     "MinkaMon",
     "MinkaMon/sampler-rs",
     "MinkaShell",
