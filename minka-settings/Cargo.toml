@@ -1,0 +1,21 @@
+[package]
+name = "minka-settings"
+version = "0.1.0"
+edition = "2024"
+description = "What MinkaDE's apps and the compositor's config agree on about ~/.config/minka-settings.json"
+publish = false
+
+# Part of this crate is a file of the compositor's config, built from where it
+# is (src/lib.rs names ShojiWM/src/shojiwm_rs/examples/default_config/minka/
+# shared.rs by path), so the config and the apps have one copy of what they
+# must agree on. The ShojiWM checkout therefore has to sit beside this
+# directory, as it does for minka/, which builds the config itself.
+[lib]
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+# The settings are read as the JSON value the file holds. Nothing else: no
+# toolkit, so a crate with no window (MinkaThermal) can use this, and the
+# shared file must build in the config with what the config already has.
+serde_json = "1"

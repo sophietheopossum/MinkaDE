@@ -32,6 +32,7 @@ members = [
     "minka",
     "minka-instance",
     "minka-note",
+    "minka-settings",
     "tools/keysend",
     "tools/md3e-trial",
 ]
