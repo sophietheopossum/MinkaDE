@@ -10,9 +10,8 @@ would, and runs its install.sh with stand-ins first on PATH:
   argument stops it, and the tests refuse to run as root, so a path it
   missed reaches the real /usr only as an ordinary user, and fails.
 - systemctl only logs, so the session's real portal is never restarted.
-- qs, Xwayland, kitty, pipewire and python3 (with Pillow) exist, so no
-  dependency prompt asks anything. stdin is closed, so a prompt would fail
-  the test.
+- qs, Xwayland, kitty, pipewire and python3 exist, so no dependency prompt
+  asks anything. stdin is closed, so a prompt would fail the test.
 - cargo, for --from-source, writes a stand-in for each package it is asked
   for where cargo puts a release build's (src/target/release/).
 The minka installed is test_make_tarball's stand-in, and MINKA_BIN points the
@@ -117,6 +116,8 @@ OLDER_INSTALL = (
     # MinkaShot's QML daemon, installed up to 0.96.0. It ran usr/bin/MinkaCap,
     # above, which is no name of minka's any more.
     "usr/share/minka/MinkaShot/shell.qml",
+    # MinkaConf's QML app, installed up to 0.98.0.
+    "usr/share/minka/MinkaConf/shell.qml",
 )
 TYPESCRIPT_INSTALL = (
     "usr/lib/shojiwm/runtime/index.js",
@@ -249,9 +250,10 @@ class Install(Checkout):
                 where = ("/usr/lib/minka/" if name == "xwayland-satellite" else "/usr/bin/") + name
                 with self.subTest(name=name):
                     self.assertEqual(os.path.realpath(self.at(where)), minka)
-        for app in ("MinkaConf", "MinkaLedger"):
-            with self.subTest(app=app):
-                self.assertTrue(os.path.isfile(self.at(f"/usr/share/minka/{app}/Proustite/qmldir")))
+        # The one QML app left has the shared singletons in its own tree.
+        self.assertTrue(os.path.isfile(self.at("/usr/share/minka/MinkaLedger/Proustite/qmldir")))
+        # MinkaConf has no tree any more: its QML app was deleted on 5/12/2026.
+        self.assertFalse(os.path.lexists(self.at("/usr/share/minka/MinkaConf")))
 
     def test_prebuilt_install_writes_no_typescript_config(self):
         self.install()

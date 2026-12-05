@@ -7,9 +7,9 @@
 # overlay, the MinkaShell shell, the MinkaMon system monitor, MinkaShot's
 # screenshot daemon and commands and the other Minka apps, each run through
 # a link named after it. Beside it go the compositor's shaders and icons,
-# the QML apps (MinkaConf and MinkaLedger's window) with the shared
-# Proustite / MinkaLink singletons, a "Minka" Wayland session entry for your
-# display manager, and the apps' launchers.
+# the one QML app left (MinkaLedger's window) with the shared Proustite /
+# MinkaLink singletons, a "Minka" Wayland session entry for your display
+# manager, and the apps' launchers.
 #
 # Usage:
 #   ./install.sh                 install the prebuilt x86_64 binary (default)
@@ -45,11 +45,8 @@ done
 # ── dependency sanity check ──────────────────────────────────────────────
 missing=()
 need() { command -v "$1" >/dev/null 2>&1 || missing+=("$1${2:+ ($2)}"); }
-need qs "quickshell - renders MinkaConf and MinkaLedger's window"
-need python3 "MinkaShell's per-app mute and MinkaConf's cursor previews"
-if command -v python3 >/dev/null 2>&1 && ! python3 -c 'import PIL' 2>/dev/null; then
-    missing+=("python Pillow (MinkaConf's cursor previews; without it no cursor themes are listed)")
-fi
+need qs "quickshell - renders MinkaLedger's window"
+need python3 "MinkaShell's per-app mute"
 need Xwayland "X11 application support"
 need kitty "default terminal (Super+T)"
 command -v pipewire >/dev/null 2>&1 || [ -S "${XDG_RUNTIME_DIR:-/run/user/$UID}/pipewire-0" ] || missing+=("pipewire (audio + screen sharing)")
@@ -89,7 +86,8 @@ sudo rm -rf "${trees[@]}"
 # And what older tarballs installed that this one no longer has: MinkaSyu's
 # QML window, up to 0.92.0, and up to 0.96.0 the MinkaCap name, which
 # MinkaShot's QML daemon ran. That daemon's own tree was in
-# /usr/share/minka, and went with it above.
+# /usr/share/minka, and went with it above, as did MinkaConf's QML app
+# (/usr/share/minka/MinkaConf, up to 0.98.0).
 sudo rm -rf /usr/share/minka-syu
 sudo rm -f /usr/bin/MinkaCap
 
@@ -153,6 +151,6 @@ fi
 
 echo ""
 echo "done. log out and pick the \"Minka\" session in your display manager."
-echo "settings app:   qs -p /usr/share/minka/MinkaConf  (or via the start menu)"
-echo "system monitor: minkamon                          (or via the start menu)"
+echo "settings app:   minkaconf  (or via the start menu)"
+echo "system monitor: minkamon   (or via the start menu)"
 echo "see README.md for the keybinding quickstart."

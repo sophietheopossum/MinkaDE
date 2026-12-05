@@ -76,9 +76,9 @@ def minka_script(names=NAMES, fallback=True):
 # The stand-in's Cargo workspace: each member, with the files it holds.
 MEMBERS = {
     "bartizan-lsp": ("Cargo.toml", "src/lib.rs"),
-    # A crate beside the QML tree it is the port of: the tree is installed,
-    # the crate's Cargo.toml and src/ are not.
-    "MinkaConf": ("Cargo.toml", "src/lib.rs", "shell.qml", "dist/MinkaConf.desktop"),
+    # A crate whose desktop entry is all that is installed: its README must
+    # stay out of usr/, as MinkaShot's must.
+    "MinkaConf": ("Cargo.toml", "src/lib.rs", "README.md", "dist/MinkaConf.desktop"),
     "MinkaFX": ("Cargo.toml", "src/lib.rs"),
     "MinkaIPC": ("Cargo.toml", "src/lib.rs"),
     "MinkaLedger": ("Cargo.toml", "src/lib.rs", "src/main.rs", "ui/shell.qml",
@@ -188,15 +188,14 @@ CONTENTS = {
     "target/release/minka": minka_script(),
     "Cargo.toml": CARGO_TOML,
 }
-# Each QML app reaches the shared singletons through these, as in the real tree.
+# The one QML app left reaches the shared singletons through these, as in the
+# real tree.
 CHECKOUT_LINKS = {
-    "MinkaConf/Proustite": "../Proustite",
     "MinkaLedger/ui/Proustite": "../../Proustite",
     "MinkaLedger/ui/MinkaLink": "../../MinkaLink",
 }
 # Where each QML tree is installed, from where in the checkout.
 QML_APPS = {
-    "usr/share/minka/MinkaConf": "MinkaConf",
     "usr/share/minka/MinkaLedger": "MinkaLedger/ui",
 }
 # Each installed singleton link, as installed/<link>.
@@ -454,15 +453,32 @@ class MakeTarball(Checkout):
         self.assertEqual(sorted(p for p in usr if p.split("/")[:3]
                                 == ["share", "minka", "MinkaShot"]), [])
 
+    def test_minkaconf_installs_only_its_desktop_entry(self):
+        """Its QML tree was deleted on 5/12/2026 and its Rust reads nothing
+        from /usr/share/minka, so its directory, README and all, is no app
+        tree. The start menu's entry is all that is installed from it."""
+        with tarfile.open(self.build(VERSION)) as tar:
+            usr = describe_tar(tar, f"{ROOT}/usr")
+        self.assertIn("share/minka/MinkaShell", usr, "the path pattern is stale")
+        self.assertEqual(sorted(p for p in usr if p.split("/")[:3]
+                                == ["share", "minka", "MinkaConf"]), [])
+        # Every stand-in file names its own path, so these are the files that
+        # came from MinkaConf's directory, wherever they landed.
+        self.assertEqual(sorted(path for path, found in usr.items() if found[0] == "file"
+                                and found[1].startswith(b"fixture: MinkaConf/")),
+                         ["share/applications/MinkaConf.desktop"])
+        self.assertEqual(usr["share/applications/MinkaConf.desktop"],
+                         ("file", self.checkout_bytes("MinkaConf/dist/MinkaConf.desktop"), 0o644))
+
     def test_no_tree_installs_the_crate_beside_it(self):
         """A tree under /usr/share/minka comes without the crate that sits in
         its directory: no Cargo.toml, build.rs, src or sampler-rs at its top,
-        which is what stage-usr.sh's RUST excludes leave out. MinkaConf's
-        crate is beside the QML tree it is the port of; MinkaShell's,
-        MinkaMon's and Proustite's are beside what those install."""
+        which is what stage-usr.sh's RUST excludes leave out. MinkaShell's,
+        MinkaMon's and Proustite's crates are beside what those install."""
         with tarfile.open(self.build(VERSION)) as tar:
             usr = describe_tar(tar, f"{ROOT}/usr")
-        self.assertIn("share/minka/MinkaConf/shell.qml", usr, "the path pattern is stale")
+        self.assertIn("share/minka/MinkaShell/assets/mac-glass-minimize.svg", usr,
+                      "the path pattern is stale")
         rust = {"Cargo.toml", "build.rs", "src", "sampler-rs"}
         self.assertEqual(sorted(p for p in usr if p.split("/")[:2] == ["share", "minka"]
                                 and rust & set(p.split("/")[3:4])), [])
