@@ -6,8 +6,10 @@
 //! cargo run --release -- --palette material
 //! ```
 //!
-//! Pages: actions, selection, communication, containment, dragging, navigation, inputs, and
-//! fonts (Noto Sans beside Roboto Flex, which is this tool's own page).
+//! Pages: actions, selection, communication, containment, dragging, navigation, inputs, and this
+//! tool's own three: fonts (Noto Sans beside Roboto Flex), fork (what MinkaDE's AntiWebUI fork
+//! adds to the widgets) and toolkit (the toolkit's own menu and text fields, which MinkaShell and
+//! MinkaSyu draw).
 //! Palettes: proustite (the one it starts in), material, red. `--light` starts in the light scheme.
 //!
 //! In the window, the moon button in the bar switches dark and light, and the three buttons in
@@ -15,15 +17,19 @@
 //!
 //! `src/pages/` is the `showcase` example of anti-webui-md3e (bea4dev, MIT OR Apache-2.0), copied
 //! unchanged from the AntiWebUI revision named in `Cargo.toml`. Edit the pages to try things.
-//! `src/fonts.rs` is not from there.
+//! `src/fonts.rs`, `src/fork.rs` and `src/toolkit.rs` are not from there.
 //!
-//! `--shot <page> <file.png>` writes a page to a file without opening a window.
+//! `--shot <page> <file.png>` writes a page to a file without opening a window, 1300 x 1000
+//! logical pixels at scale 1.8 unless `--scale` says otherwise. `--open` takes the fork page with
+//! its menu of a hundred items open. The toolkit page is always taken with its menu open.
 
 // The pages are upstream's and stay as they are, untyped float literals included.
 #[allow(float_literal_f32_fallback)]
 mod pages;
 
 mod fonts;
+mod fork;
+mod toolkit;
 
 use anti_webui::app::headless;
 use anti_webui::prelude::*;
@@ -39,7 +45,10 @@ use anti_webui_md3e::{
 use std::cell::Cell;
 use std::rc::Rc;
 
-const PAGES: [(&str, &str); 8] = [
+/// The size of a shot, in logical pixels, and the scale it is taken at unless `--scale` says.
+const SHOT: (f64, f64, f64) = (1300.0, 1000.0, 1.8);
+
+const PAGES: [(&str, &str); 10] = [
     ("actions", "Actions"),
     ("selection", "Selection"),
     ("communication", "Feedback"),
@@ -48,6 +57,8 @@ const PAGES: [(&str, &str); 8] = [
     ("navigation", "Navigation"),
     ("inputs", "Inputs"),
     ("fonts", "Fonts"),
+    ("fork", "Fork"),
+    ("toolkit", "Toolkit"),
 ];
 
 /// The palettes: what `--palette` calls them, and what their buttons say.
@@ -69,6 +80,16 @@ fn scheme(palette: usize, dark: bool) -> ColorScheme {
     }
 }
 
+/// The theme of the toolkit's own widgets: Proustite's is the `proustite` crate's, as every MinkaDE
+/// app installs it with the scheme; the others are the toolkit's own.
+fn widgets(palette: usize, dark: bool) -> Theme {
+    match (PALETTES[palette].0, dark) {
+        ("proustite", true) => proustite::widget_theme(),
+        (_, true) => Theme::dark(),
+        (_, false) => Theme::light(),
+    }
+}
+
 fn page(name: &str) -> Div {
     match name {
         "actions" => pages::actions::page(),
@@ -79,6 +100,8 @@ fn page(name: &str) -> Div {
         "navigation" => pages::navigation::page(),
         "inputs" => pages::inputs::page(),
         "fonts" => fonts::page(),
+        "fork" => fork::page(),
+        "toolkit" => toolkit::page(),
         _ => div(),
     }
 }
@@ -94,6 +117,7 @@ fn app(first: usize, palette_at_start: usize, dark_at_start: bool) -> Div {
     let shown = Rc::new(Cell::new(false));
     effect(move || {
         let colors = scheme(palette.get(), dark.get());
+        set_theme(widgets(palette.get(), dark.get()));
         if shown.replace(true) {
             set_color_scheme_animated(colors, motion::default_effects());
         } else {
@@ -109,6 +133,8 @@ fn app(first: usize, palette_at_start: usize, dark_at_start: bool) -> Div {
         nav_item(icons::EXPLORE, PAGES[5].1),
         nav_item(icons::KEYBOARD, PAGES[6].1),
         nav_item(icons::TEXT_FIELDS, PAGES[7].1),
+        nav_item(icons::ARROW_DROP_DOWN, PAGES[8].1),
+        nav_item(icons::WIDGETS, PAGES[9].1),
     ];
     let content = for_each(
         move || vec![current.get()],
@@ -204,11 +230,31 @@ fn app(first: usize, palette_at_start: usize, dark_at_start: bool) -> Div {
 fn usage() -> ! {
     eprintln!(
         "usage: md3e-trial [page] [--palette material|proustite|red] [--light]\n       \
-         md3e-trial --shot <page> <file.png> [--palette ...] [--light]\n\
+         md3e-trial --shot <page> <file.png> [--scale <s>] [--palette ...] [--light]\n       \
+         md3e-trial --shot fork <file.png> --open [--scale <s>] [--palette ...] [--light]\n\
          pages: {}",
         PAGES.map(|p| p.0).join(", ")
     );
     std::process::exit(2)
+}
+
+/// Opens the fork page's menu of a hundred items as the keys do: the focus on its field, then
+/// Down.
+fn open_hundred(ui: &mut anti_webui::core::Ui) {
+    use anti_webui::core::event::{KeyEvent, WindowEvent};
+    let Some(input) = fork::hundred_input() else {
+        return;
+    };
+    input.focus();
+    ui.update();
+    ui.handle_event(WindowEvent::Key(KeyEvent {
+        key: Key::Named(NamedKey::ArrowDown),
+        text: None,
+        modifiers: Modifiers::default(),
+        pressed: true,
+        repeat: false,
+    }));
+    ui.update();
 }
 
 fn main() {
@@ -233,8 +279,36 @@ fn main() {
             usage()
         };
         let first = page_index(name).unwrap_or_else(|| usage());
-        headless::render_png(file, 2340, 1800, 1.8, move || app(first, palette, dark))
+        let scale = match args.iter().position(|a| a == "--scale") {
+            Some(i) => args
+                .get(i + 1)
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|s| (0.5..=4.0).contains(s))
+                .unwrap_or_else(|| usage()),
+            None => SHOT.2,
+        };
+        let (w, h) = (
+            (SHOT.0 * scale).round() as u32,
+            (SHOT.1 * scale).round() as u32,
+        );
+        let open = args.iter().any(|a| a == "--open");
+        if open && name != "fork" {
+            usage()
+        }
+        if open || name == "toolkit" {
+            let drive = if open { open_hundred } else { toolkit::open };
+            let pixels = headless::render_with_popups_rgba(
+                w,
+                h,
+                scale,
+                move || app(first, palette, dark),
+                drive,
+            )
             .expect("a shot");
+            headless::write_png(file, w, h, &pixels).expect("a shot");
+            return;
+        }
+        headless::render_png(file, w, h, scale, move || app(first, palette, dark)).expect("a shot");
         return;
     }
     let first = args.iter().find_map(|a| page_index(a)).unwrap_or(0);
