@@ -3062,6 +3062,7 @@ dependencies = [
  "minka-syu",
  "minka-syu-gui",
  "minka-thermal",
+ "minkaconf",
  "minkamon",
  "minkamon-sampler",
  "minkashell",
@@ -3096,6 +3097,17 @@ name = "minka-note"
 version = "0.1.0"
 
 [[package]]
+name = "minka-save"
+version = "0.1.0"
+
+[[package]]
+name = "minka-settings"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "minka-syu"
 version = "0.6.0"
 dependencies = [
@@ -3108,6 +3120,7 @@ dependencies = [
 name = "minka-syu-gui"
 version = "0.1.0"
 dependencies = [
+ "MinkaIPC",
  "anti-webui",
  "anti-webui-md3e",
  "minka-instance",
@@ -3123,8 +3136,26 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "minka-note",
+ "minka-settings",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "minkaconf"
+version = "0.1.0"
+dependencies = [
+ "MinkaIPC",
+ "anti-webui",
+ "anti-webui-md3e",
+ "minka-instance",
+ "minka-note",
+ "minka-save",
+ "minka-settings",
+ "png 0.18.1",
+ "proustite",
+ "serde_json",
+ "xcursor",
 ]
 
 [[package]]
@@ -3133,9 +3164,9 @@ version = "0.1.0"
 dependencies = [
  "MinkaIPC",
  "anti-webui",
- "calloop 0.14.5",
  "minka-instance",
  "minka-note",
+ "minka-settings",
  "proustite",
  "serde_json",
 ]
@@ -3158,9 +3189,9 @@ dependencies = [
  "MinkaIPC",
  "anti-webui",
  "anti-webui-md3e",
- "calloop 0.14.5",
  "minka-instance",
  "minka-note",
+ "minka-settings",
  "proustite",
  "serde_json",
  "zbus",
@@ -3176,6 +3207,7 @@ dependencies = [
  "libc",
  "minka-instance",
  "minka-note",
+ "minka-save",
  "proustite",
  "serde_json",
 ]

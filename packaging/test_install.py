@@ -26,6 +26,7 @@ are temp dirs too.
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -70,6 +71,17 @@ for i, arg in enumerate(args):
 
 # The binary's source in minka/src/main.rs, whose apps! list holds its names.
 MINKA_MAIN = os.path.join(REPO, "minka/src/main.rs")
+# MinkaConf's desktop entry, which the start menu runs.
+MINKACONF_ENTRY = "MinkaConf/dist/MinkaConf.desktop"
+
+
+def entry_exec(path):
+    """The command a desktop entry's Exec line runs, as a list. The line has
+    no quoting and no field codes to undo."""
+    with open(path) as entry:
+        line = re.search(r"(?m)^Exec=(.*)$", entry.read())
+    assert line is not None, f"{path} has no Exec line"
+    return shlex.split(line.group(1))
 
 # What --no-portal leaves out, under the fake root.
 PORTAL = (
@@ -278,14 +290,25 @@ class Install(Checkout):
         started and exits) under their app's name. MINKA_KEEP stands in for
         the launchers' /usr/lib/minka/minka-keep, a path the fake root cannot
         move, and names the minka-keep installed here. The next test runs
-        their own lookup."""
+        their own lookup.
+
+        MinkaConf has no launcher: the start menu runs its desktop entry's
+        Exec line, the real one, which names the installed minka-keep by its
+        full path. Run from the fake root, it starts `minka minkaconf` once
+        with its output in minkaconf.log."""
         for path in ("MinkaMon/dist/minkamon", "MinkaShell/dist/minkashell",
                      "packaging/minka-keep"):
             with open(os.path.join(REPO, path), "rb") as real:
                 self.write(path, real.read(), 0o755)
+        with open(os.path.join(REPO, MINKACONF_ENTRY), "rb") as real:
+            self.write(MINKACONF_ENTRY, real.read(), 0o644)
         self.install()
         minka = self.at("/usr/bin/minka")
+        start_menu = entry_exec(self.at("/usr/share/applications/MinkaConf.desktop"))
+        self.assertEqual(start_menu, ["/usr/lib/minka/minka-keep", "--once", "minkaconf"])
         runs = ((["/usr/bin/minkamon", "/usr/share/minka/MinkaMon"], "minkamon", "minkamon"),
+                # As the start menu starts MinkaConf.
+                (start_menu, "minkaconf", "minkaconf"),
                 (["/usr/share/minka/MinkaShell/dist/minkashell", "/usr/share/minka/MinkaShell"],
                  "minkashell", "minkashell"),
                 # As the session config starts MinkaShot's daemon.
@@ -378,6 +401,12 @@ class Install(Checkout):
         for launcher in launchers:
             with open(os.path.join(REPO, launcher)) as script:
                 named |= {path.rstrip(".") for path in re.findall(r"/usr/[\w./-]+", script.read())}
+        # What MinkaConf's desktop entry runs: the keeper by its full path,
+        # for a name that is a plain link to minka, so `minkaconf --help`
+        # prints in a terminal.
+        keeper, *_, app = entry_exec(os.path.join(REPO, MINKACONF_ENTRY))
+        named.add(keeper)
+        self.assertEqual(os.readlink(self.at(f"/usr/bin/{app}")), "minka")
         # The AntiWebUI apps' own fallbacks, such as the shell's assets.
         for app in ("MinkaShell", "MinkaMon"):
             for name in os.listdir(os.path.join(REPO, app, "src")):

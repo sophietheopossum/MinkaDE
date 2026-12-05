@@ -20,9 +20,10 @@
 #   /usr/lib/minka/minka-keep       the launcher that logs a session app's
 #                                   output and restarts it if it dies (the
 #                                   session config starts MinkaShot's daemon
-#                                   through it, and the shell's and
-#                                   MinkaMon's launchers installed here exec
-#                                   it)
+#                                   through it, the shell's and MinkaMon's
+#                                   launchers installed here exec it, and
+#                                   MinkaConf's desktop entry runs it with
+#                                   --once, which only logs)
 #   /usr/share/minka/shojiwm        the compositor's shaders and icons, read
 #                                   once the checkout it was built from is gone
 #   /usr/share/minka/<App>          the shell's and MinkaMon's assets (and the

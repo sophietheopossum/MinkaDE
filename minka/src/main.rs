@@ -47,6 +47,7 @@ apps! {
     "minka-syu-gui" => minka_syu_gui::main(),
     "minka-thermal" => minka_thermal::main(),
     "minka-ledger" => minka_ledger::main(),
+    "minkaconf" => minkaconf::main(),
     "bartizan-lsp" => bartizan_lsp::main(),
     "keysend" => keysend::main(),
 }

@@ -27,6 +27,7 @@ minka-syu = { path = "../MinkaSyu" }
 minka-syu-gui = { path = "../MinkaSyu/gui" }
 minka-thermal = { path = "../MinkaThermal" }
 minka-ledger = { path = "../MinkaLedger" }
+minkaconf = { path = "../MinkaConf" }
 bartizan-lsp = { path = "../bartizan-lsp" }
 keysend = { path = "../tools/keysend" }
 libc = "0.2"

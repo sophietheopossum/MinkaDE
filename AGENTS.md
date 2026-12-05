@@ -86,7 +86,7 @@ Stated by Sophie on 17/11/2026, for apps as they move from Quickshell to AntiWeb
 **AntiWebUI is the `AntiWebUI/` submodule** (Sophie's fork; `upstream` is bea4dev) since
 18/11/2026. Apps depend on it by path (`../AntiWebUI/src/anti-webui`, `.../anti-webui-md3e`), so
 they all build one revision, and a missing or awkward widget is fixed there. MinkaShell, MinkaMon,
-MinkaSyu and `tools/md3e-trial` are on it.
+MinkaSyu, MinkaShot, the `minkaconf` crate (MinkaConf's port) and `tools/md3e-trial` are on it.
 
 **MinkaDE's own Rust crates are one Cargo workspace** (`Cargo.toml` at the top, 23/11/2026), so
 they share one `Cargo.lock` and one `target/`, and a dependency is built once for every app that
@@ -132,8 +132,39 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
   config log with `tracing`.
 - **One instance per app with `minka_instance::claim(name)`** (`minka-instance/`, 25/11/2026).
   The holder of `$XDG_RUNTIME_DIR/<name>.lock` writes its PID on every connection, and a second
-  launch exits. The holder hears that launch as `Event::TurnedAway` (MinkaMon and MinkaSyu raise
-  their window), and `minka_instance::request` sends it one line and reads one back.
+  launch exits. The holder hears that launch as `Event::TurnedAway`, and
+  `minka_instance::request` sends it one line and reads one back. MinkaConf, MinkaSyu and
+  MinkaMon answer a launch by raising their window through `minka_ipc::raise`
+  (`MinkaIPC/src/raise.rs`), which has the one rule for "in front": a window that is in front is
+  not activated, since that would minimise it. `Instance::on_turned_away` runs the raise on a
+  thread for MinkaConf and MinkaSyu; MinkaMon keeps its own loop, because on the ScreenPad it
+  lifts its layer instead. MinkaConf's window claims `minkaconf` and gives the claim up when the
+  window has closed (`Lock::give_up`). After that the process only waits for the default apps
+  job that still runs (a pick's `xdg-mime default`, then the `xdg-mime query` runs that read
+  what is set); picks that had not started are dropped, each a line in its log, and no
+  `xdg-mime default` is started (`pages::defaults::finish`, her decision, 4/12/2026).
+  Its desktop entry starts it as `/usr/lib/minka/minka-keep --once minkaconf`, so its notes land
+  in `~/.local/state/minka/minkaconf.log`.
+- **What the apps and the compositor's config agree on about `~/.config/minka-settings.json` is
+  in `minka-settings`** (`minka-settings/`, 4/12/2026; serde_json only, no toolkit): the file's
+  path (`path()`, `path_for(home)`, `path_in(home)`), the ScreenPad rule (`is_screenpad(width,
+  height)`, over the logical size) and the readers of `shell.layout` (`Layout::of`),
+  `shell.wallpaper` and `workspaces.enabled`. Its `shared` module is a file of the config,
+  `ShojiWM/src/shojiwm_rs/examples/default_config/minka/shared.rs`, built by path the way
+  shojiwm_minka builds the config's main.rs: the config revision (`MINKA_CONFIG_REVISION`, which
+  MinkaConf's `REVISION` is), the input defaults, the dock's names, the cursor fallback and
+  rules, and the number rule (`whole_number`: a float that is whole and below 2^53 in size is
+  written as an integer; the config's `js_numbers` walks a reply with it, and MinkaConf's store
+  keeps its numbers by it in `tidy`). That file stays std and serde_json only (no `crate::`,
+  `super::` or `tracing`). A rule both sides apply is changed there, not copied into an app.
+- **A file is saved whole or not at all with `minka-save`** (`minka-save/`, 4/12/2026; std only).
+  `Save::to(path).keeping(old_permissions).replace(|file| ...)` fills a hidden temporary file
+  beside the target (`.<name>.<pid>-<n>.part`, made no wider than the file it replaces), gives it
+  the old file's permissions, syncs it, renames it and syncs the directory, and removes it when a
+  step fails. `place(fill, put)` leaves the rename to the caller, and `watched` tells a caller's
+  test each step that went through. MinkaConf's settings store (`store.rs`, `replace`) and
+  MinkaShot's shots (`save.rs`, whose default names never replace a shot) save with it. Which
+  file, what a link at the path means and the names stay in each app.
 - **Session apps are kept running by `packaging/minka-keep`** (25/11/2026), installed as
   `/usr/lib/minka/minka-keep`. `minka-keep NAME [ARG...]` runs `minka NAME ARG...` (`$MINKA_BIN`,
   else `/usr/bin/minka`, else a build in the checkout it sits in), logs to

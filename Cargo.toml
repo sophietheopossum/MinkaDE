@@ -18,6 +18,7 @@
 resolver = "3"
 members = [
     "bartizan-lsp",
+    "MinkaConf",
     "MinkaFX",
     "MinkaIPC",
     "MinkaLedger",

@@ -56,7 +56,7 @@ ROOT = f"minkade-{VERSION}"
 # The names the stand-in minka answers to, as the real one's apps! list has them.
 NAMES = ("shoji_wm", "xdg-desktop-portal-shojiwm", "xwayland-satellite", "MinkaFX",
          "minkashell", "minkashot", "minkamon", "minkamon-sampler", "minka-syu", "minka-syu-gui",
-         "minka-thermal", "minka-ledger", "bartizan-lsp")
+         "minka-thermal", "minka-ledger", "minkaconf", "bartizan-lsp")
 
 
 def minka_script(names=NAMES, fallback=True):
@@ -76,6 +76,9 @@ def minka_script(names=NAMES, fallback=True):
 # The stand-in's Cargo workspace: each member, with the files it holds.
 MEMBERS = {
     "bartizan-lsp": ("Cargo.toml", "src/lib.rs"),
+    # A crate beside the QML tree it is the port of: the tree is installed,
+    # the crate's Cargo.toml and src/ are not.
+    "MinkaConf": ("Cargo.toml", "src/lib.rs", "shell.qml", "dist/MinkaConf.desktop"),
     "MinkaFX": ("Cargo.toml", "src/lib.rs"),
     "MinkaIPC": ("Cargo.toml", "src/lib.rs"),
     "MinkaLedger": ("Cargo.toml", "src/lib.rs", "src/main.rs", "ui/shell.qml",
@@ -160,9 +163,6 @@ CHECKOUT = (
     "smithay/.git",
     "smithay/Cargo.toml",
     "smithay/src/lib.rs",
-    "MinkaConf/.git",
-    "MinkaConf/shell.qml",
-    "MinkaConf/dist/MinkaConf.desktop",
     "MinkaLink/.git",
     "MinkaLink/qmldir",
     "MinkaLink/ShojiClient.qml",
@@ -453,6 +453,19 @@ class MakeTarball(Checkout):
         self.assertIn("share/minka/MinkaShell", usr, "the path pattern is stale")
         self.assertEqual(sorted(p for p in usr if p.split("/")[:3]
                                 == ["share", "minka", "MinkaShot"]), [])
+
+    def test_no_tree_installs_the_crate_beside_it(self):
+        """A tree under /usr/share/minka comes without the crate that sits in
+        its directory: no Cargo.toml, build.rs, src or sampler-rs at its top,
+        which is what stage-usr.sh's RUST excludes leave out. MinkaConf's
+        crate is beside the QML tree it is the port of; MinkaShell's,
+        MinkaMon's and Proustite's are beside what those install."""
+        with tarfile.open(self.build(VERSION)) as tar:
+            usr = describe_tar(tar, f"{ROOT}/usr")
+        self.assertIn("share/minka/MinkaConf/shell.qml", usr, "the path pattern is stale")
+        rust = {"Cargo.toml", "build.rs", "src", "sampler-rs"}
+        self.assertEqual(sorted(p for p in usr if p.split("/")[:2] == ["share", "minka"]
+                                and rust & set(p.split("/")[3:4])), [])
 
     def test_version_defaults_to_0_1(self):
         done = self.run_script()
