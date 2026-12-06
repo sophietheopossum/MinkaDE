@@ -218,6 +218,12 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
   view (28 px buttons and icon buttons, 36 px text fields and drawer items, 32 px menu rows, a
   40x24 switch, thin sliders, a 44 px floating toolbar). Chips (32 px), checkboxes and radio buttons (48 px touch box), list rows, the search
   bar and the date picker have no compact size yet.
+- **A headless picture shows the window at rest** (the fork, 6/12/2026): `headless::render_rgba`,
+  `render_settled_rgba` and `render_with_popups_rgba` run frames until nothing moves (10 s at
+  most, `SETTLING_AT_MOST`), so an indicator or a popup is drawn where it ends up, not where it
+  starts. `render_driven_rgba` is for a chosen moment of an animation, which its `drive` reaches
+  (MinkaShot's countdown, MinkaConf's `displays-countdown`). What never stops is drawn at the
+  bound, so those pictures differ slightly from run to run.
 - **An md3e text field can be focused from code:** give it `TextFieldStyle::input_ref(r)` and
   call `r.focus()` (AntiWebUI 2ed16ad, 18/11/2026).
 - **The X11 backend no longer comes in uninvited:** in the fork, the workspace's `anti-webui`
