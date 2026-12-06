@@ -224,6 +224,8 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
   starts. `render_driven_rgba` is for a chosen moment of an animation, which its `drive` reaches
   (MinkaShot's countdown, MinkaConf's `displays-countdown`). What never stops is drawn at the
   bound, so those pictures differ slightly from run to run.
+- **An md3e menu can hang from a point** (a context menu): `MenuStyle::at(signal)` with the
+  rectangle in window physical pixels, as the ledger's copy menu does (the fork, 6/12/2026).
 - **An md3e text field can be focused from code:** give it `TextFieldStyle::input_ref(r)` and
   call `r.focus()` (AntiWebUI 2ed16ad, 18/11/2026).
 - **The X11 backend no longer comes in uninvited:** in the fork, the workspace's `anti-webui`
