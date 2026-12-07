@@ -51,7 +51,10 @@ Stated by Sophie on 17/11/2026, for apps as they move from Quickshell to AntiWeb
 - **Colours stay Proustite**, not Material's own purple scheme. `proustite::scheme()`
   (`Proustite/src/lib.rs`) maps the Proustite tokens onto Material's colour roles, and every app
   installs it (`proustite::install()`), md3e-trial included. Near-black text on red is fine with her "for
-  some parts of ui" (17/11/2026); the error colours in that mapping are Material's and undecided.
+  some parts of ui" (17/11/2026). **Errors are amber** (`warnAmber`) in every app (her pick, 7/12/2026:
+  "use yellow (amber?) as the error colour"): the mapping's error roles, MinkaConf's error bars, and
+  the error lines of the ledger, MinkaSyu and MinkaShell. Negative money, gauges and the health dot
+  are not errors and stay as they are.
 - **Red marks what is chosen, never purple** (her pick for every app, 28/11/2026): on or active is
   RED (switch track with a GROUND knob, slider fill and handle, focused field outline), chosen fills
   are RED with GROUND text (chips, a menu's chosen row, the drawer's pill, checked tonal toggles),
