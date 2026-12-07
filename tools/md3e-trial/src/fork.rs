@@ -6,15 +6,18 @@
 //! then (its tests are `a_typed_dropdown_opened_again_while_its_menu_fades_takes_the_keys` and
 //! `a_typed_dropdown_closed_with_tab_and_opened_again_while_it_fades_opens_on_its_value`).
 //! `--shot fork <file.png> --open` takes the page with the menu of a hundred items open, as Down
-//! opens it from the keys.
+//! opens it from the keys. The lists of the autocomplete fields and the calendars of the date
+//! fields open only from the pointer and the keys.
 //!
 //! This page is not part of the showcase copied into `pages/`.
 
 use crate::pages::{row, section};
 use anti_webui::prelude::*;
 use anti_webui_md3e::components::{
-    ButtonSize, ButtonStyle, ChipStyle, DrawerItemStyle, TextFieldStyle, connected_button_group,
-    dropdown_field, styled_drawer_item, styled_filter_chip, typed_dropdown_field,
+    AutocompleteStyle, ButtonSize, ButtonStyle, ChipStyle, DateFieldStyle, DateFormat,
+    DatePickerStyle, DrawerItemStyle, EnterTakes, Suggestion, TextFieldStyle, autocomplete_field,
+    connected_button_group, date_field, dropdown_field, outlined_text_field, styled_drawer_item,
+    styled_filter_chip, suggestion, typed_dropdown_field,
 };
 use anti_webui_md3e::icons::{self, Symbol};
 use anti_webui_md3e::typography::TextStyle;
@@ -42,6 +45,10 @@ pub fn page() -> Div {
         .child(unlisted())
         .child(labels())
         .child(drawer_items())
+        .child(suggesting())
+        .child(dates())
+        .child(opening_on_chosen())
+        .child(waiting())
 }
 
 /// A hundred items with the fiftieth chosen: the menu scrolls, and opens on it. Beside it, a
@@ -255,6 +262,209 @@ fn drawer(title: &'static str, with_icons: bool, first: usize) -> Div {
                 })
                 .collect::<Vec<_>>(),
         )
+}
+
+/// Fruit with how often each was used.
+const FRUIT: [(&str, u32); 8] = [
+    ("Apple", 41),
+    ("Apricot", 3),
+    ("Banana", 17),
+    ("Blackberry", 2),
+    ("Cherry", 9),
+    ("Grape", 12),
+    ("Lemon", 5),
+    ("Lime", 1),
+];
+
+/// Accounts with their kinds: two are called Rent.
+const ACCOUNTS: [(&str, &str); 7] = [
+    ("Current account", "asset"),
+    ("Savings", "asset"),
+    ("Credit card", "liability"),
+    ("Rent", "expense"),
+    ("Rent", "income"),
+    ("Groceries", "expense"),
+    ("Salary", "income"),
+];
+
+/// The accounts that what is typed is in the name or the kind of: those named so, then those
+/// whose names start so, then those with it in their names, then those of a kind with it, each
+/// in their order. Nothing typed is all of them.
+fn ranked(typed: &str, chosen: Option<usize>) -> Vec<Suggestion<usize>> {
+    let typed = typed.trim().to_lowercase();
+    let rank = |name: &str, kind: &str| {
+        let name = name.to_lowercase();
+        if typed.is_empty() || name == typed {
+            Some(0)
+        } else if name.starts_with(&typed) {
+            Some(1)
+        } else if name.contains(&typed) {
+            Some(2)
+        } else {
+            kind.contains(&typed).then_some(3)
+        }
+    };
+    let mut found: Vec<(u8, usize)> = ACCOUNTS
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (name, kind))| rank(name, kind).map(|r| (r, i)))
+        .collect();
+    found.sort();
+    found
+        .into_iter()
+        .map(|(_, i)| {
+            let (name, kind) = ACCOUNTS[i];
+            suggestion(i, name)
+                .trailing(kind)
+                .selected(chosen == Some(i))
+        })
+        .collect()
+}
+
+/// Two autocomplete fields. The fruit are suggested once something is typed, with how often each
+/// was used in monospace, and Enter takes one only once the arrows have reached it. The accounts,
+/// compact and in a list 7 rows high, are there with the focus, ranked as `ranked` has them, with
+/// their kinds in monospace, and Enter takes the first unless the arrows went elsewhere: "rent"
+/// and Enter is Rent, not Current account.
+fn suggesting() -> Div {
+    let fruit = signal(String::new());
+    let account = signal(String::new());
+    let chosen = signal(None::<usize>);
+    let fruit_field = autocomplete_field(
+        fruit,
+        move || {
+            let typed = fruit.get().trim().to_lowercase();
+            if typed.is_empty() {
+                return Vec::new();
+            }
+            FRUIT
+                .iter()
+                .filter(|(name, _)| name.to_lowercase().contains(&typed))
+                .map(|&(name, used)| suggestion(name, name).trailing(format!("×{used}")))
+                .collect()
+        },
+        AutocompleteStyle::new()
+            .field(
+                TextFieldStyle::new()
+                    .label("Fruit")
+                    .placeholder("Type a fruit"),
+            )
+            .max_height(176.0)
+            .trailing_font_family(MONO),
+    );
+    let account_field = compact(|| {
+        autocomplete_field(
+            account,
+            move || ranked(&account.get(), chosen.get()),
+            AutocompleteStyle::new()
+                .field(TextFieldStyle::new().label("Account"))
+                .trailing_font_family(MONO)
+                .enter_takes(EnterTakes::First)
+                .open_on_focus()
+                .max_rows(7)
+                .on_take(move |i| chosen.set(Some(*i))),
+        )
+    });
+    section("Fields that suggest").child(
+        row()
+            .items_start()
+            .child(caption("standard").w(96.0_f32))
+            .child(fruit_field)
+            .child(caption("compact").w(64.0_f32))
+            .child(account_field),
+    )
+}
+
+/// Two date fields that take d/M/yyyy and yyyy-mm-dd: one that writes d/M/yyyy, in monospace,
+/// with weeks from Monday, and a compact one that writes ISO, whose calendar is compact too.
+fn dates() -> Div {
+    let day = signal(String::new());
+    let iso = signal(String::new());
+    let field = |label: &'static str| TextFieldStyle::new().label(label).font_family(MONO);
+    section("Date fields").child(
+        row()
+            .items_start()
+            .child(caption("standard").w(96.0_f32))
+            .child(date_field(
+                day,
+                DateFieldStyle::new()
+                    .field(field("Date"))
+                    .format(DateFormat::DayMonthYear)
+                    .calendar(DatePickerStyle::new().first_weekday(1)),
+            ))
+            .child(caption("compact").w(64.0_f32))
+            .child(compact(|| {
+                date_field(iso, DateFieldStyle::new().field(field("ISO date")))
+            })),
+    )
+}
+
+/// A compact account field that holds Groceries, emptied when it gets the focus, as a field to
+/// search in: its list opens on Groceries, so that Tab then Enter keeps it, Down and Up go on from
+/// it, and what is typed searches as above. Left, it says the account chosen again.
+fn opening_on_chosen() -> Div {
+    let account = signal("Groceries".to_string());
+    let chosen = signal(Some(5usize));
+    let name = move || {
+        chosen
+            .get()
+            .map_or(String::new(), |i| ACCOUNTS[i].0.to_string())
+    };
+    let field = TextFieldStyle::new()
+        .label("Account")
+        .on_focus_change(move |on| account.set(if on { String::new() } else { untrack(name) }));
+    let account_field = compact(|| {
+        autocomplete_field(
+            account,
+            move || ranked(&account.get(), chosen.get()),
+            AutocompleteStyle::new()
+                .field(field)
+                .trailing_font_family(MONO)
+                .enter_takes(EnterTakes::First)
+                .open_on_focus()
+                .open_on_selected()
+                .max_rows(7)
+                .on_take(move |i| chosen.set(Some(*i))),
+        )
+    });
+    section("A list that opens on what is chosen").child(
+        row()
+            .items_start()
+            .child(caption("compact").w(96.0_f32))
+            .child(account_field),
+    )
+}
+
+/// What is wrong with an amount whose commas do not separate thousands.
+fn commas(text: &str) -> Option<String> {
+    let whole = text.split('.').next().unwrap_or_default();
+    whole
+        .split(',')
+        .skip(1)
+        .any(|group| group.len() != 3)
+        .then(|| "A comma only separates thousands".to_string())
+}
+
+/// Two amount fields that refuse a comma that does not separate thousands: one that says so only
+/// once the amount is entered, with Enter or by leaving the field, so that "1," on the way to
+/// "1,234.50" is no error, and one that says so at once.
+fn waiting() -> Div {
+    let entered = signal(String::new());
+    let typed = signal(String::new());
+    let amount = |label: &'static str| TextFieldStyle::new().label(label).font_family(MONO);
+    section("Complaints that wait for what is typed to be entered").child(
+        row()
+            .items_start()
+            .child(caption("standard").w(96.0_f32))
+            .child(outlined_text_field(
+                entered,
+                amount("Once entered").complaint_once_entered(move || entered.with(|t| commas(t))),
+            ))
+            .child(outlined_text_field(
+                typed,
+                amount("At once").complaint(move || typed.with(|t| commas(t))),
+            )),
+    )
 }
 
 /// Compact drawer items, with icons and without, beside standard ones without.

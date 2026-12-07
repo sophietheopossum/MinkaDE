@@ -216,8 +216,9 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
 
 - **Compact sizes exist:** call `anti_webui_md3e::set_density(Density::Compact)` before the first
   view (28 px buttons and icon buttons, 36 px text fields and drawer items, 32 px menu rows, a
-  40x24 switch, thin sliders, a 44 px floating toolbar). Chips (32 px), checkboxes and radio buttons (48 px touch box), list rows, the search
-  bar and the date picker have no compact size yet.
+  40x24 switch, thin sliders, a 44 px floating toolbar, a 240 px date picker with 32 px cells). Chips
+  (32 px), checkboxes and radio buttons (48 px touch box), list rows and the search bar have no
+  compact size yet.
 - **A headless picture shows the window at rest** (the fork, 6/12/2026): `headless::render_rgba`,
   `render_settled_rgba` and `render_with_popups_rgba` run frames until nothing moves (10 s at
   most, `SETTLING_AT_MOST`), so an indicator or a popup is drawn where it ends up, not where it
@@ -226,6 +227,16 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
   bound, so those pictures differ slightly from run to run.
 - **An md3e menu can hang from a point** (a context menu): `MenuStyle::at(signal)` with the
   rectangle in window physical pixels, as the ledger's copy menu does (the fork, 6/12/2026).
+- **md3e has an autocomplete field and a date field** (the fork, 7/12/2026). `autocomplete_field`
+  shows suggestions the caller ranks in a list under the field (`EnterTakes`, `open_on_focus`,
+  `open_on_selected`, `max_rows`, `on_take`, `on_close`). `date_field` takes a date typed d/M/yyyy
+  or ISO, writes it as its `DateFormat` says, and opens a calendar docked under it
+  (`DatePickerStyle::today` and `first_weekday`). A text field can say what is wrong with what is
+  typed (`TextFieldStyle::complaint`, or `complaint_once_entered`, which waits for Enter or for the
+  field to be left). The ledger's inputs kit is built on them.
+- **A popup that grabs nothing can close on a press outside, as a menu does**
+  (`Popup::closes_on_press_outside()`, the fork's core, 7/12/2026): the press then does nothing
+  else, and the keyboard stays where it was. The autocomplete's list uses it.
 - **An md3e text field can be focused from code:** give it `TextFieldStyle::input_ref(r)` and
   call `r.focus()` (AntiWebUI 2ed16ad, 18/11/2026).
 - **The X11 backend no longer comes in uninvited:** in the fork, the workspace's `anti-webui`
