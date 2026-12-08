@@ -1,0 +1,62 @@
+gpuwatchdog - stop a GPU memory runaway before the kernel picks the victim.
+
+Why this exists: GPU pages are not charged to any memcg and `oom_badness()`
+ignores them, so when a client pins GPU memory the kernel kills everything
+*except* the culprit. On 11/9/2026 that cost ~40 processes -- including
+user@1000's systemd manager, which never came back -- over 6.7 minutes, before
+the kernel finally reached the process actually holding 10.4 GiB.
+
+That is also why this runs as a SYSTEM unit: a user unit dies in the same
+storm it is supposed to watch.
+
+Design:
+  * The trigger is cheap. /proc/meminfo's GPUActive is read every 500 ms; it
+    costs one small read and needs no fd sweep.
+  * Attribution costs a walk over every open fd on the machine, so it only
+    runs once GPUActive is already above the warn threshold: every 10 s
+    there, and once per stage. The walk that picks the target is the one its
+    capture records.
+  * No walk is waited out. It can stand still in the kernel for minutes (see
+    Walker), so it runs on a thread of its own, the loop goes on reading
+    GPUActive meanwhile, and a stage whose walk is not back in 2 s goes ahead
+    on the last attribution that did arrive.
+  * A capture is read at once, from /proc, since what it records dies with
+    the target, and its file is written where no signal waits for it. The
+    critical stage writes the file once its signals are sent. The warn stage
+    hands it to a thread, because the critical line can be crossed while the
+    disk holds that write, and a loop that waited for it took no reading.
+    Two corners are left: with no thread to be had the warn stage writes
+    from the loop, as it used to, and the loop takes no reading while the
+    critical stage writes, so what falls due meanwhile waits for the disk.
+  * Nor does a stage wait on the disk for its own code: memory is locked in
+    RAM at start-up, each page from its first use, and every stage is then
+    run once against a machine that exists only in memory, so that the code
+    of a stage has been used, and is held, before a stage needs it.
+  * Escalation is staged and each stage must persist -- a burst of GPU memory
+    while a video decodes is normal, a plateau above the line is not.
+
+Stages, with the defaults tuned to this machine (16 GB, Intel xe, where a
+healthy desktop sits near 2 GB GPUActive and the 17-21/9 stuck-pool period had
+a median of 6.3 GB):
+
+  warn      GPUActive >= 4 GiB for 60 s        capture + notify
+  critical  GPUActive >= 7 GiB and             capture + notify + SIGTERM
+            MemAvailable <= 2 GiB for 15 s     (SIGKILL 10 s later if ignored)
+
+SIGTERM first is deliberate: Firefox writes its session on SIGTERM and restores
+the tabs afterwards, so the recoverable signal is tried before the one that
+loses work.
+
+Safety rules, in order of importance:
+  * Only a process whose comm is in --target (default: hellfire) is ever
+    signalled. Anything else -- the compositor, systemd, this watchdog -- is
+    never a candidate, whatever it is holding.
+  * The target is re-read immediately before signalling and its start time is
+    compared with the one read by the walk that picked it, so a recycled PID
+    cannot be signalled by mistake.
+  * --dry-run does everything except signal. Run it that way first.
+
+Usage:
+  gpuwatchdog --dry-run               watch and report, never signal
+  gpuwatchdog --once                  print one reading and exit
+  gpuwatchdog                         arm it (needs root to signal)

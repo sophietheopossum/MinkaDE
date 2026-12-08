@@ -1,8 +1,8 @@
 //! MinkaDE's one binary. The compositor (Minka's ShojiWM config), its portal
-//! backend, xwayland-satellite, the shell, every Minka app and the dev tools
-//! (bartizan-lsp, keysend) are libraries linked into it, so what they share
-//! is on disk once and, since every process maps this same file, in memory
-//! once.
+//! backend, xwayland-satellite, the shell, every Minka app, the dev tools
+//! (bartizan-lsp, keysend) and the GPU watchdog, a root service
+//! (gpuwatchdog), are libraries linked into it, so what they share is on
+//! disk once and, since every process maps this same file, in memory once.
 //!
 //! Which of them a process is depends on the name it was started as:
 //! /usr/bin/shoji_wm, /usr/bin/minkashell and the rest are links to this
@@ -51,6 +51,7 @@ apps! {
     "minkaconf" => minkaconf::main(),
     "bartizan-lsp" => bartizan_lsp::main(),
     "keysend" => keysend::main(),
+    "gpuwatchdog" => gpuwatchdog::main(),
 }
 
 fn main() -> ExitCode {
@@ -132,6 +133,14 @@ mod tests {
             assert!(!name.is_empty() && !name.contains('/'), "{name}");
             assert!(!NAMES[..i].contains(name), "{name} twice");
         }
+    }
+
+    // gpuwatchdog.service starts /usr/bin/gpuwatchdog, the link packaging
+    // makes for this name. Without the entry the unit would fail to start,
+    // every five seconds.
+    #[test]
+    fn the_watchdog_answers_to_the_name_its_unit_starts() {
+        assert!(NAMES.contains(&gpuwatchdog::NAME));
     }
 
     #[test]

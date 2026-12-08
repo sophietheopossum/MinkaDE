@@ -1,0 +1,16 @@
+[package]
+name = "gpuwatchdog"
+version = "0.1.0"
+edition = "2024"
+description = "Stops a GPU memory runaway before the kernel picks the victim: the root service that watches GPUActive"
+publish = false
+
+# A library: MinkaDE's one binary (minka/, at the top of the checkout) runs it
+# as `gpuwatchdog`, from gpuwatchdog.service (dist/), as root. Nothing is built
+# from here alone.
+[lib]
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+libc = "0.2"

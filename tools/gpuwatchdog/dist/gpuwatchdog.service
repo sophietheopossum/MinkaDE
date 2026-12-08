@@ -1,0 +1,99 @@
+# gpuwatchdog.service -- runs gpuwatchdog, an app of MinkaDE's one binary, as
+# root, from boot.
+#
+# GPU pages are not charged to any memcg and oom_badness() ignores them, so in
+# a GPU runaway the kernel kills everything except the process responsible. On
+# 11/9/2026 that was ~40 processes over 6.7 minutes, user@1000's systemd
+# manager among them -- which is also why this cannot be a user unit: it would
+# die in the storm it exists to stop.
+#
+# The program comes with the minkade package: /usr/bin/gpuwatchdog is its link
+# to /usr/bin/minka, which runs the app whose name it was started under. So
+# ExecStart= names the link and not minka: one exec, and the journal files the
+# watchdog's lines under gpuwatchdog.
+#
+# The package installs this unit too, as
+# /usr/lib/systemd/system/gpuwatchdog.service, and a pacman hook that restarts
+# the watchdog after a minkade upgrade, so that what runs is what is installed.
+# Both come from the PKGBUILD and not from packaging/stage-usr.sh: the tarball
+# for testers carries the program and neither of them. The package enables
+# nothing: `systemctl enable --now gpuwatchdog.service`, once. A unit of this
+# name in /etc/systemd/system takes this one's place whole. dryrun.conf,
+# beside this file in the checkout, is the trial drop-in.
+# `gpuwatchdog --help` says what the watchdog does and why.
+
+[Unit]
+Description=Minka: stop a GPU memory runaway before the kernel picks the victim
+# Not a cycle with WantedBy= below: a target leaves out its implied After= on
+# a unit that orders itself the other way, so this only starts the watchdog
+# once the rest of multi-user.target is up.
+After=multi-user.target
+
+[Service]
+# GPUActive only exists on a kernel with the DRM memory accounting; without it
+# there is no trigger, and the watchdog would poll forever while looking
+# healthy. A Condition*= can only test that /proc/meminfo exists, which is
+# always true, so test the field itself: a non-zero exit skips the unit
+# ("condition unmet") rather than failing it, and Restart= does not loop on it.
+ExecCondition=/usr/bin/grep -qs ^GPUActive: /proc/meminfo
+# Trial mode is the dryrun.conf drop-in, which sets this to --dry-run: it still
+# captures and notifies, it just never signals. Only the mode lives in the
+# variable, so the drop-in never restates the targets and the armed and trial
+# command lines cannot drift apart. An empty $VAR word expands to no argument.
+Environment=GPUWATCHDOG_MODE=
+ExecStart=/usr/bin/gpuwatchdog $GPUWATCHDOG_MODE --target floorp --target hellfire
+
+# The whole point is to still be running, and still be responsive, in the
+# minutes when the machine is thrashing and the OOM killer is walking the
+# process list.
+Restart=always
+# Also what stops systemd ever giving up on it: the default start limit is 5
+# starts in 10 s, which a 5 s delay cannot reach.
+RestartSec=5
+# -999, not -1000. At -1000 a task is exempt from every OOM kill, the memcg one
+# behind MemoryMax= included: at the cap its allocations would fail and be
+# retried for ever, leaving a watchdog that spins in place and never exits for
+# Restart= to act on. At -999 it still ranks below every unprotected process.
+OOMScoreAdjust=-999
+# systemd-oomd is a second killer and takes no notice of oom_score_adj. It
+# monitors system.slice here (see oomctl), so opt this cgroup out by name.
+ManagedOOMPreference=omit
+MemorySwapMax=0
+# MemorySwapMax= keeps its anonymous memory in; this keeps its code in too.
+# The watchdog locks its memory at start-up, each page from its first use
+# (mlockall with MCL_ONFAULT), and libc whole. The kernel asks that the limit
+# cover the whole address space, used or not: about 1.2 GB, 1 GiB of it the
+# allocator's reservation, and 64 MiB more for each thread. So no finite value
+# will do. What is held in RAM is far less: see VmRSS in /proc/<pid>/status.
+# MemoryMax= below still bounds it. Under systemd's default of 8 MB the
+# watchdog says "memory not locked" and runs unlocked.
+LimitMEMLOCK=infinity
+Nice=-5
+# It reads /proc and sends at most one signal; anything larger than this is a
+# bug in the watchdog, and being killed for it is the right outcome.
+MemoryMax=192M
+
+# CAP_KILL to signal the target, CAP_DAC_READ_SEARCH + CAP_SYS_PTRACE to read
+# another user's /proc/<pid>/fdinfo, CAP_SETUID/SETGID only to raise the
+# desktop notification as the user.
+#
+# CAP_SYS_PTRACE is not optional and not obvious: fdinfo is gated by
+# ptrace_may_access(), so without it a root watchdog still reads GPUActive but
+# attributes nothing -- it would reach the critical stage, find "no target",
+# and signal nobody. Verified 21/9: the service logged held=none while the same
+# scan as the owning user found 474 MB.
+CapabilityBoundingSet=CAP_KILL CAP_DAC_READ_SEARCH CAP_SYS_PTRACE CAP_SETUID CAP_SETGID
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Creates /var/log/gpuwatchdog (root, 0755) and keeps it writable under
+# ProtectSystem=strict; it is the watchdog's default --capture-dir.
+LogsDirectory=gpuwatchdog
+# read-only, not yes: yes also empties /run/user, and the notification is
+# skipped without a word when the session bus is not there to be found.
+ProtectHome=read-only
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

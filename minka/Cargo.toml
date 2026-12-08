@@ -31,4 +31,6 @@ minkaledger = { path = "../MinkaLedger/gui" }
 minkaconf = { path = "../MinkaConf" }
 bartizan-lsp = { path = "../bartizan-lsp" }
 keysend = { path = "../tools/keysend" }
+# The GPU watchdog: not a session app but a root service (gpuwatchdog.service).
+gpuwatchdog = { path = "../tools/gpuwatchdog" }
 libc = "0.2"
