@@ -397,6 +397,13 @@ minkarepo publish minkade
   of phantom timeline. `$SHOJI_LOG_DIR` overrides the directory. Builds without commit
   `59ea204c`, such as the `shoji_wm.previous` kept by the 20/11/2026 install, still write to
   the old `~/shoji_wm/logs`.
+- **Sleep is guarded by pieces installed by hand, kept in `tools/sleep/`** (9/12/2026, its README).
+  The sleep hook `98-minka-r8152-detach` takes the USB ethernet dongle off the bus across a sleep
+  and makes the sleep light (s2idle) while the dongle is attached: deep sleep with it attached twice
+  never woke (22/11 and 8/12/2026). `99-minka-resume-probe` logs each sleep to
+  `/var/log/minka-resume-probe.log`. The user unit `minka-lid-guard` runs from the checkout and keeps
+  a closed lid from sleeping while the dongle is attached, with a loud beep. The hooks run from
+  `/usr/lib/systemd/system-sleep/`, so a change to them takes a `sudo install` again.
 - **The compositor keeps its memory in RAM** (27/11/2026; minkade 0.96.0-1 and older do not
   have it): the Rust config sets `ConfigBuilder::pin_memory` (`session::pin_memory()`, off
   when nested), and `shojiwm_rs::memory_pin` then calls

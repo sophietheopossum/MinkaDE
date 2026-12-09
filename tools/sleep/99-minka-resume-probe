@@ -1,0 +1,72 @@
+#!/bin/sh
+# minka-resume-probe — record display + compositor state around every suspend/resume.
+#
+# WHY THIS EXISTS: when a resume fails, both screens are dark, so nothing can be inspected at the
+# moment it matters — and a reboot destroys the evidence. This writes the state to disk on the way
+# down and on the way back up, so a failed resume leaves a record that survives the reboot.
+#
+# systemd-sleep runs this as root with $1 = pre|post and $2 = the sleep operation. IT BLOCKS THE
+# TRANSITION, so everything here must be fast and bounded: sysfs reads and ps only. No network, no
+# lsof (which has hung on this machine), no loops that can spin.
+#
+# Timestamps are recorded in BOTH UTC and local on purpose. The compositor's own logs are UTC while
+# journalctl and ls are local, and comparing them without converting has produced hours of phantom
+# timeline here before.
+
+LOG=/var/log/minka-resume-probe.log
+PHASE="$1"
+OP="$2"
+
+# Keep the file bounded without needing logrotate: trim to the last 2000 lines when it grows past
+# ~4000. Cheap, and a failed resume only needs the most recent entries.
+if [ -f "$LOG" ] && [ "$(wc -l < "$LOG" 2>/dev/null || echo 0)" -gt 4000 ]; then
+    tail -n 2000 "$LOG" > "$LOG.tmp" 2>/dev/null && mv -f "$LOG.tmp" "$LOG"
+fi
+
+{
+    echo "=== $PHASE $OP  utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')  local=$(date '+%Y-%m-%d %H:%M:%S %Z')  uptime=$(cut -d' ' -f1 /proc/uptime)"
+
+    # DRM connectors: the authoritative display state. `status` says a panel is attached; `enabled`
+    # and `dpms` say whether it is actually being driven. A dark screen with status=connected and
+    # enabled=disabled is a compositor that never re-lit the CRTC.
+    for c in /sys/class/drm/card*-*; do
+        [ -f "$c/status" ] || continue
+        st=$(cat "$c/status" 2>/dev/null)
+        [ "$st" = "connected" ] || continue
+        printf '  drm %-14s status=%-10s enabled=%-9s dpms=%-4s modes=%s\n' \
+            "$(basename "$c")" "$st" \
+            "$(cat "$c/enabled" 2>/dev/null)" "$(cat "$c/dpms" 2>/dev/null)" \
+            "$(head -1 "$c/modes" 2>/dev/null)"
+    done
+
+    # Backlights are a SEPARATE failure surface from the CRTC: the panel can be driven correctly and
+    # still look black if its backlight is powered down. Record both, for both panels.
+    for b in /sys/class/backlight/*; do
+        [ -d "$b" ] || continue
+        printf '  bl  %-16s bl_power=%-3s brightness=%s/%s\n' \
+            "$(basename "$b")" "$(cat "$b/bl_power" 2>/dev/null)" \
+            "$(cat "$b/brightness" 2>/dev/null)" "$(cat "$b/max_brightness" 2>/dev/null)"
+    done
+
+    # Did the compositor survive, and is it still the same process? A changed pid across a
+    # suspend/resume pair means it died and respawned, which is a different bug from a dark output.
+    for p in $(pgrep -x shoji_wm 2>/dev/null); do
+        printf '  wm  pid=%-8s nice=%-4s started=%s\n' \
+            "$p" "$(ps -o ni= -p "$p" 2>/dev/null | tr -d ' ')" \
+            "$(ps -o lstart= -p "$p" 2>/dev/null | sed 's/^ *//')"
+    done
+    [ -z "$(pgrep -x shoji_wm 2>/dev/null)" ] && echo "  wm  NOT RUNNING"
+
+    # Quickshell components (MinkaShell / MinkaMon / MinkaShot). Their process name is `qs`, NOT
+    # `quickshell` -- pgrep on "quickshell" silently reports ZERO while three are running, and
+    # `pgrep -f 'qs -p'` misses MinkaMon because it launches as `qs --log-times -p`. Both mistakes
+    # have already made a live process look dead here. Name each one found, so "MinkaMon is gone"
+    # can be distinguished from "MinkaMon is fine, its screen is dark".
+    for p in $(pgrep -x qs 2>/dev/null); do
+        printf '  qs  pid=%-8s %s\n' "$p" \
+            "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | sed 's/.*-p //' | awk '{print $1}')"
+    done
+    [ -z "$(pgrep -x qs 2>/dev/null)" ] && echo "  qs  NONE RUNNING"
+} >> "$LOG" 2>/dev/null
+
+exit 0

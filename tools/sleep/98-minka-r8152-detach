@@ -1,0 +1,102 @@
+#!/bin/sh
+# minka-r8152-detach — logically unplug the Realtek 2.5G USB ethernet dongle across suspend.
+#
+# WHY: this machine hangs inside the kernel's device-resume phase whenever the 0bda:8156 dongle is
+# attached (6/6), and resumes fine whenever it is not (2/2). The hang is total -- the kernel never
+# reaches "PM: suspend exit", systemd-sleep never runs its post hooks, and user.slice is left
+# frozen, so nothing in userspace can log or recover and the machine needs a hard reset.
+#
+# Disabling the device's remote-wakeup arming (udev rule 50-r8152-no-wakeup) did NOT fix it, so the
+# fault is not the wakeup path. Rather than keep guessing at the mechanism, this reproduces the
+# known-good condition directly: take the device off the bus before the kernel suspends, and put it
+# back afterwards.
+#
+# Disabling the PORT rather than unbinding the driver, on purpose. Unbinding `r8152` (or the
+# device-level `r8152-cfgselector`) leaves the usb_device enumerated, so usbcore still runs its own
+# resume path over it -- if the hang lives there, an unbind changes nothing. Disabling the port is a
+# true logical unplug: the device is gone, and re-enabling makes the hub re-enumerate it.
+#
+# BOTH halves of the connector have to go. A Type-C port is two USB ports: the SuperSpeed one the
+# dongle normally sits on, and a USB 2 companion. On Tiger Lake they hang off different host
+# controllers (TCSS xHCI and PCH xHCI), so the kernel never links them as `peer`s. Disabling only the
+# SuperSpeed port made the dongle fall back to its USB 2 wires within the same second (29/9/2026:
+# 2-1 dropped, 3-3 began enumerating, the machine suspended with it attached and never resumed).
+# The two halves share the firmware `location` of the physical connector, so that pairs them.
+#
+# The port paths are recorded at `pre` because by `post` the device node is gone and there is
+# nothing left to resolve them from.
+#
+# LIGHT SLEEP WITH THE DONGLE (9/12/2026): deep sleep (S3) with the dongle attached twice never woke,
+# on 22/11/2026 and 8/12/2026, with the power LED blinking and the power button ignored. That is
+# below the kernel, so detaching the port does not cover it. While the dongle is attached at `pre`,
+# this sleep is light (s2idle) instead, and `post` puts deep back. It is written here and not in a
+# hook of its own because systemd-sleep runs its hooks in parallel, and this one takes the dongle off
+# the bus. minka-lid-guard (a user service) keeps a closed lid from sleeping at all while the dongle
+# is attached, and beeps so it gets unplugged; it finds this hook's `echo s2idle` line to know that
+# its own fallback after a minute will sleep light.
+#
+# systemd-sleep runs this as root with $1 = pre|post. It BLOCKS the transition, so keep it bounded:
+# sysfs writes only, no loops that can spin.
+
+VENDOR=0bda
+PRODUCT=8156
+STATE=/run/minka-r8152-detached
+
+# Every other root-hub port on the same physical connector as port $1 (same non-zero `location`).
+companions() {
+    loc=$(cat "$1/location" 2>/dev/null)
+    case "$loc" in ''|0x00000000) return ;; esac
+    for other in /sys/bus/usb/devices/usb*/*-0:1.0/usb*-port*; do
+        other=$(readlink -f "$other")
+        [ "$other" != "$1" ] || continue
+        [ "$(cat "$other/location" 2>/dev/null)" = "$loc" ] && echo "$other"
+    done
+}
+
+case "$1" in
+    pre)
+        : > "$STATE"
+        found=
+        for d in /sys/bus/usb/devices/*; do
+            [ -f "$d/idVendor" ] || continue
+            [ "$(cat "$d/idVendor" 2>/dev/null)" = "$VENDOR" ] || continue
+            [ "$(cat "$d/idProduct" 2>/dev/null)" = "$PRODUCT" ] || continue
+            found=1
+            port=$(readlink -f "$d/port" 2>/dev/null)
+            [ -n "$port" ] && [ -w "$port/disable" ] || continue
+            # Record BEFORE disabling. Afterwards the device node disappears, so a failure to record
+            # first would strand a port disabled with nothing able to re-enable it. The dongle's own
+            # port goes first so that `post` brings it back first, at SuperSpeed.
+            others=$(companions "$port")
+            echo "$port" >> "$STATE"
+            for other in $others; do
+                [ -w "$other/disable" ] && echo "$other" >> "$STATE"
+            done
+            # Companions first: they are idle while the dongle is on SuperSpeed, and once they are
+            # gone there is nothing for it to fall back to when its own port is disabled.
+            for other in $others; do
+                [ -w "$other/disable" ] && echo 1 > "$other/disable" 2>/dev/null
+            done
+            echo 1 > "$port/disable" 2>/dev/null
+        done
+        if [ -n "$found" ]; then
+            echo s2idle > /sys/power/mem_sleep 2>/dev/null
+        else
+            echo deep > /sys/power/mem_sleep 2>/dev/null
+        fi
+        # /run is tmpfs and survives suspend. It would not survive the hard reset this hook exists
+        # to prevent -- fine, since a reboot re-enumerates the dongle from scratch anyway.
+        sync
+        ;;
+    post)
+        echo deep > /sys/power/mem_sleep 2>/dev/null
+        [ -f "$STATE" ] || exit 0
+        while read -r port; do
+            [ -n "$port" ] && [ -e "$port/disable" ] || continue
+            echo 0 > "$port/disable" 2>/dev/null
+        done < "$STATE"
+        rm -f "$STATE"
+        ;;
+esac
+
+exit 0

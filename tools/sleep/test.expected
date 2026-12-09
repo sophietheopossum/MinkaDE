@@ -1,0 +1,69 @@
+== dongle in, lid closed, not docked: beep, then light sleep after the grace
+lid-guard: hold the lid
+lid-guard: in 2 s: timer 2 closed
+lid-guard: lid closed with the dongle attached: beeping
+lid-guard: beep
+lid-guard: in 60 s: timer 2 grace
+lid-guard: lid closed for a minute with the dongle attached: light sleep
+lid-guard: let go of the lid
+lid-guard: in 5 s: timer 2 nudge
+lid-guard: logind has not slept: asking for sleep
+lid-guard: ask for sleep
+== lid opened before the beep: nothing
+lid-guard: hold the lid
+lid-guard: in 2 s: timer 2 closed
+== dongle pulled while the lid is closed: let go, nudge
+lid-guard: hold the lid
+lid-guard: in 2 s: timer 2 closed
+lid-guard: lid closed with the dongle attached: beeping
+lid-guard: beep
+lid-guard: in 60 s: timer 2 grace
+lid-guard: let go of the lid
+lid-guard: dongle gone
+lid-guard: in 5 s: timer 3 nudge
+lid-guard: logind has not slept: asking for sleep
+lid-guard: ask for sleep
+== logind sleeps by itself after the dongle is pulled: the nudge is stale
+lid-guard: hold the lid
+lid-guard: in 2 s: timer 2 closed
+lid-guard: lid closed with the dongle attached: beeping
+lid-guard: beep
+lid-guard: in 60 s: timer 2 grace
+lid-guard: let go of the lid
+lid-guard: dongle gone
+lid-guard: in 5 s: timer 3 nudge
+== docked (TV, clamshell): no beep
+lid-guard: hold the lid
+lid-guard: in 2 s: timer 2 closed
+lid-guard: lid closed while docked: logind keeps the machine awake anyway
+== hook not updated: no light sleep, stays awake
+lid-guard: hold the lid
+lid-guard: in 2 s: timer 2 closed
+lid-guard: lid closed with the dongle attached: beeping
+lid-guard: beep
+lid-guard: in 60 s: timer 2 grace
+lid-guard: lid closed for a minute, but the sleep hook would sleep deep with the dongle: staying awake
+== fallback let go, then the lid opens: hold again
+lid-guard: hold the lid
+lid-guard: in 2 s: timer 2 closed
+lid-guard: lid closed with the dongle attached: beeping
+lid-guard: beep
+lid-guard: in 60 s: timer 2 grace
+lid-guard: lid closed for a minute with the dongle attached: light sleep
+lid-guard: let go of the lid
+lid-guard: in 5 s: timer 2 nudge
+lid-guard: hold the lid
+== light sleep: the hook takes the dongle off the bus, then it comes back after waking
+lid-guard: hold the lid
+lid-guard: in 2 s: timer 2 closed
+lid-guard: lid closed with the dongle attached: beeping
+lid-guard: beep
+lid-guard: in 60 s: timer 2 grace
+lid-guard: lid closed for a minute with the dongle attached: light sleep
+lid-guard: let go of the lid
+lid-guard: in 5 s: timer 2 nudge
+lid-guard: hold the lid
+== dongle pulled during sleep: let go on waking
+lid-guard: hold the lid
+lid-guard: let go of the lid
+== no dongle: lid closes, nothing

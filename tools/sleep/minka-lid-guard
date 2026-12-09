@@ -1,0 +1,264 @@
+#!/bin/bash
+# minka-lid-guard: no deep sleep while the USB ethernet dongle is attached.
+#
+# Twice a lid-close suspend with the Realtek 2.5G dongle (0bda:8156) attached never woke, on
+# 22/11/2026 and 8/12/2026. Both were deep sleep (S3) with the charger running through the dongle;
+# the power LED kept blinking and the power button did nothing. Sophie's rule (9/12/2026): while the
+# dongle is attached, closing the lid does not put the machine to sleep. It beeps loudly instead, so
+# she unplugs the dongle first.
+#
+# - While the dongle is attached this holds a logind "handle-lid-switch" block inhibitor, so logind
+#   leaves the lid alone. Sleep asked for any other way (a menu, systemctl) still happens, and the
+#   sleep hook 98-minka-r8152-detach makes it light sleep (s2idle) while the dongle is attached.
+# - The lid closes with the dongle attached: SETTLE seconds later, unless logind counts the machine
+#   as docked (an external display keeps it awake with the lid closed: HandleLidSwitchDocked=ignore),
+#   it beeps through the laptop's speakers at full volume, then puts their volume back.
+# - The dongle comes out while the lid is closed: the inhibitor goes, and the machine sleeps, deep,
+#   since the dongle is gone.
+# - The lid is still closed GRACE seconds after the beep, with the dongle still attached: it sleeps
+#   anyway, light, through the hook. If the installed hook does not choose light sleep, it stays
+#   awake instead: deep sleep with the dongle attached is what hangs.
+#
+# Every event arrives as a line in one FIFO: udev's usb events, logind's signals (gdbus monitor)
+# and this script's own timers. Nothing polls.
+#
+# --dry-run reads event lines from stdin instead and prints what it would do (test.sh uses it):
+#   usb 0|1, lid 0|1, sleep 0|1, docked 0|1, hook 0|1, timer GEN closed|grace|nudge
+
+set -u
+
+VENDOR=0bda
+PRODUCT=8156
+HOOK=/usr/lib/systemd/system-sleep/98-minka-r8152-detach
+HERE=$(dirname "$(readlink -f "$0")")
+SOUND=${MINKA_LID_GUARD_SOUND:-$HERE/beep.wav}
+SETTLE=2    # seconds between the lid closing and the look at "docked" (the compositor turns the panels off)
+GRACE=60    # seconds the lid may stay closed with the dongle attached before the machine sleeps light
+NUDGE=5     # seconds logind gets to act on a closed lid once it is let go, before this asks for sleep
+LOGIN=(org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager)
+
+DRY=0
+[ "${1:-}" = --dry-run ] && DRY=1
+dry_present=0 dry_docked=0 dry_hook=1
+
+say() { echo "lid-guard: $*"; }
+
+present=0   # the dongle is attached
+lid=0       # the lid is closed
+asleep=0    # between logind's PrepareForSleep(true) and PrepareForSleep(false)
+holder=     # pid of the systemd-inhibit that holds the lid
+gen=0       # a timer carries the generation it was started in; each event that matters bumps it
+beeper=     # pid of a beep still playing
+
+attached() {
+    if [ $DRY = 1 ]; then echo $dry_present; return; fi
+    local d
+    for d in /sys/bus/usb/devices/*; do
+        [ "$(cat "$d/idVendor" 2>/dev/null)" = $VENDOR ] &&
+            [ "$(cat "$d/idProduct" 2>/dev/null)" = $PRODUCT ] && { echo 1; return; }
+    done
+    echo 0
+}
+
+docked() {
+    if [ $DRY = 1 ]; then echo $dry_docked; return; fi
+    case "$(busctl get-property "${LOGIN[@]}" Docked 2>/dev/null)" in
+        "b true") echo 1 ;;
+        *) echo 0 ;;
+    esac
+}
+
+# The hook chooses light sleep while the dongle is attached.
+hook_sleeps_light() {
+    if [ $DRY = 1 ]; then [ $dry_hook = 1 ]; return; fi
+    grep -q 'echo s2idle > /sys/power/mem_sleep' "$HOOK" 2>/dev/null
+}
+
+hold() {
+    [ -n "$holder" ] && return
+    if [ $DRY = 1 ]; then holder=dry; say "hold the lid"; return; fi
+    systemd-inhibit --what=handle-lid-switch --mode=block --who="minka lid guard" \
+        --why="the ethernet dongle is attached: unplug it before the machine sleeps" \
+        sleep infinity &
+    holder=$!
+    sleep 0.5
+    if kill -0 "$holder" 2>/dev/null; then
+        say "dongle attached: logind leaves the lid alone"
+    else
+        wait "$holder" 2>/dev/null
+        say "dongle attached, but logind refused the inhibitor: closing the lid will sleep as usual"
+        holder=
+    fi
+}
+
+let_go() {
+    [ -n "$holder" ] || return
+    if [ $DRY = 1 ]; then holder=; say "let go of the lid"; return; fi
+    kill $(pgrep -P "$holder") "$holder" 2>/dev/null
+    wait "$holder" 2>/dev/null
+    holder=
+    say "logind has the lid again"
+}
+
+# Hold the lid exactly while the dongle is attached.
+settle() {
+    if [ "$present" = 1 ]; then hold; else let_go; fi
+}
+
+after() {   # after SECONDS WHAT
+    if [ $DRY = 1 ]; then say "in $1 s: timer $gen $2"; return; fi
+    (sleep "$1"; echo "timer $gen $2" > "$FIFO") &
+}
+
+# Through the laptop's speakers (never the headphones, which are a sink of their own), at full volume,
+# unmuted, and their volume and mute put back afterwards. Without that sink, the default output as set.
+loud() {
+    local sink state mute vols
+    sink=$(pactl -f json list sinks 2>/dev/null |
+        jq -r 'first(.[] | select(.name | endswith("Speaker__sink")) | .name) // empty')
+    if [ -z "$sink" ]; then
+        pw-play --volume 1.0 "$SOUND"
+        return
+    fi
+    state=$(pactl -f json list sinks | jq -r --arg s "$sink" \
+        '.[] | select(.name == $s) | "\(.mute) \([.volume[].value] | join(" "))"')
+    read -r mute vols <<< "$state"
+    pactl set-sink-mute "$sink" 0
+    pactl set-sink-volume "$sink" 100%
+    pw-play --target "$sink" --volume 1.0 "$SOUND"
+    [ -n "$vols" ] && pactl set-sink-volume "$sink" $vols
+    [ "$mute" = true ] && pactl set-sink-mute "$sink" 1
+}
+
+beep() {
+    if [ $DRY = 1 ]; then say "beep"; return; fi
+    [ -n "$beeper" ] && kill -0 "$beeper" 2>/dev/null && return
+    loud &
+    beeper=$!
+}
+
+sleep_now() {
+    if [ $DRY = 1 ]; then say "ask for sleep"; return; fi
+    systemctl suspend 2>&1 | sed 's/^/lid-guard: systemctl suspend: /'
+}
+
+on() {
+    case "$1" in
+    usb)
+        local now
+        now=$(attached)
+        [ "$now" = "$present" ] && return
+        present=$now
+        gen=$((gen + 1))
+        # The hook takes the dongle off the bus around every sleep; settle once awake again.
+        [ "$asleep" = 1 ] && return
+        settle
+        if [ "$present" = 0 ]; then
+            say "dongle gone"
+            [ "$lid" = 1 ] && after $NUDGE nudge
+        fi
+        ;;
+    lid)
+        lid=$2
+        gen=$((gen + 1))
+        if [ "$lid" = 1 ]; then
+            [ "$present" = 1 ] && [ "$asleep" = 0 ] && after $SETTLE closed
+        else
+            [ "$asleep" = 0 ] && settle
+        fi
+        ;;
+    sleep)
+        asleep=$2
+        gen=$((gen + 1))
+        if [ "$asleep" = 0 ]; then
+            present=$(attached)
+            settle
+        fi
+        ;;
+    timer)
+        [ "$2" = "$gen" ] || return   # something happened since it was started
+        case "$3" in
+        closed)
+            [ "$lid" = 1 ] && [ "$present" = 1 ] || return
+            if [ "$(docked)" = 1 ]; then
+                say "lid closed while docked: logind keeps the machine awake anyway"
+                return
+            fi
+            say "lid closed with the dongle attached: beeping"
+            beep
+            after $GRACE grace
+            ;;
+        grace)
+            [ "$lid" = 1 ] && [ "$present" = 1 ] || return
+            if hook_sleeps_light; then
+                say "lid closed for a minute with the dongle attached: light sleep"
+                let_go
+                after $NUDGE nudge
+            else
+                say "lid closed for a minute, but the sleep hook would sleep deep with the dongle: staying awake"
+            fi
+            ;;
+        nudge)
+            [ "$lid" = 1 ] && [ "$asleep" = 0 ] || return
+            [ "$(docked)" = 1 ] && return
+            say "logind has not slept: asking for sleep"
+            sleep_now
+            ;;
+        esac
+        ;;
+    esac
+}
+
+if [ $DRY = 1 ]; then
+    while read -r a b c; do
+        case "$a" in
+            '' | '#'*) ;;
+            usb) dry_present=$b; on usb ;;
+            docked) dry_docked=$b ;;
+            hook) dry_hook=$b ;;
+            *) on "$a" "${b:-}" "${c:-}" ;;
+        esac
+    done
+    exit 0
+fi
+
+FIFO=${XDG_RUNTIME_DIR:?}/minka-lid-guard.fifo
+rm -f "$FIFO"
+mkfifo -m 600 "$FIFO"
+exec 3<> "$FIFO"
+trap 'let_go; rm -f "$FIFO"' EXIT
+trap 'exit 0' TERM INT
+
+# The sources start before the first look, so nothing that happens in between is missed.
+{
+    udevadm monitor --udev --subsystem-match=usb/usb_device | while read -r line; do
+        case "$line" in UDEV*) echo usb ;; esac
+    done
+    echo "lost udev"
+} > "$FIFO" &
+{
+    stdbuf -oL gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 |
+        while read -r line; do
+            case "$line" in
+                *"'LidClosed': <true>"*) echo "lid 1" ;;
+                *"'LidClosed': <false>"*) echo "lid 0" ;;
+                *"PrepareForSleep (true"*) echo "sleep 1" ;;
+                *"PrepareForSleep (false"*) echo "sleep 0" ;;
+            esac
+        done
+    echo "lost logind"
+} > "$FIFO" &
+
+present=$(attached)
+[ "$(busctl get-property "${LOGIN[@]}" LidClosed 2>/dev/null)" = "b true" ] && lid=1
+say "started: dongle $([ $present = 1 ] && echo attached || echo absent), lid $([ $lid = 1 ] && echo closed || echo open)"
+hook_sleeps_light || say "the sleep hook does not choose light sleep with the dongle attached: a closed lid stays awake"
+settle
+
+while read -r a b c <&3; do
+    if [ "$a" = lost ]; then
+        say "lost the $b events: stopping, to be started again"
+        exit 1
+    fi
+    on "$a" "${b:-}" "${c:-}"
+done

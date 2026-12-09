@@ -1,0 +1,14 @@
+[Unit]
+Description=Keep a closed lid from sleeping while the USB ethernet dongle is attached, and beep
+Documentation=file:///home/seirra/Documents/src/MinkaDE/tools/sleep/minka-lid-guard
+After=pipewire.service wireplumber.service pipewire-pulse.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/seirra/Documents/src/MinkaDE/tools/sleep
+ExecStart=/home/seirra/Documents/src/MinkaDE/tools/sleep/minka-lid-guard
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
