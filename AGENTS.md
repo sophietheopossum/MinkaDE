@@ -108,6 +108,11 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
 - **NEVER run a `minka` binary as `shoji_wm`** (a link of that name, or `minka shoji_wm`): it
   starts a compositor, as running a ShojiWM build did on 8/10/2026. Run the app you mean
   (`target/release-fast/minka minkamon`); `minka --names` lists the names and starts nothing.
+- **NEVER run `gpuwatchdog` without `--once`** (a link of that name, `minka gpuwatchdog`, or a
+  build's): it arms as whoever starts it. Without `--once` it locks memory, starts its loop and
+  can SIGTERM and SIGKILL the starting user's process named `hellfire` (as root, anyone's).
+  `--dry-run` signals nothing but still raises notifications on her desktop.
+  `gpuwatchdog --once` prints one reading and exits.
 - **An app that starts another runs the same binary**: MinkaMon's sampler, MinkaSyu's window
   and core, and MinkaThermal's load test start `/proc/self/exe` under the other name. That is
   the build already running, even after an upgrade replaced the file.
@@ -119,6 +124,19 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
   `target/release-fast/minka`; `minka-keep`, and so the shell's and MinkaMon's launchers, run
   it instead of `/usr/bin/minka` when `MINKA_BIN` names it. The package builds the release
   profile (thin LTO).
+- **`gpuwatchdog` is a root service, not a session app** (`tools/gpuwatchdog/`, ported from
+  `tools/gpuwatchdog.py` on 4/12/2026; the script and its unit stay in `tools/` until the
+  service has been switched over). It watches `GPUActive` and stages a warning, SIGTERM and
+  SIGKILL on a process named `floorp` or `hellfire`. `/usr/bin/gpuwatchdog` is a link to minka
+  like the rest. The package also installs its unit (`tools/gpuwatchdog/dist/gpuwatchdog.service`,
+  as `/usr/lib/systemd/system/gpuwatchdog.service`, enabled by nothing) and a pacman hook that
+  restarts a running one after a minkade upgrade (`MinkaPKG/minkade/gpuwatchdog-restart.hook`).
+  Both come from the PKGBUILD, the one exception to stage-usr.sh describing `/usr`, so the
+  tester tarball carries neither. systemd keeps it running, not minka-keep; it claims no
+  instance lock; it logs on stdout in the script's own format, Python renderings such as
+  `dry-run: False` included (her grep recipes over `/var/log/gpuwatchdog` use them), not through
+  `minka_note`. Its code reaches the machine only through `world::World`, so its tests run
+  against a machine that exists in memory, and the package's `check()` runs them.
 - **Proustite is a Rust crate too** (`Proustite/`): its `build.rs` reads `Proustite.qml`, so
   the palette is written once for the QML and the AntiWebUI apps. Each app's `theme.rs` keeps
   only its own tokens. `proustite::scheme()` and `proustite::widget_theme()` are the Material
@@ -300,6 +318,10 @@ env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$HOME/.cache/claude-builds/xdg-test \
 # and MinkaMon's launchers. `cargo test -p <crate>` tests one app's library.
 cargo build --profile release-fast -p minka
 
+# Test the GPU watchdog (tools/gpuwatchdog): a machine in memory, so no signal, no
+# notification, no root. The app itself is NEVER run without --once (see above).
+cargo test -p gpuwatchdog
+
 # Run the one Quickshell app still to be ported, MinkaLedger's window — ALWAYS with an
 # ABSOLUTE path (relative `.` breaks from other cwds), and against a THROWAWAY book,
 # never the default one. The default (~/.local/share/minka-ledger/book.db) is Sophie's
@@ -331,7 +353,9 @@ minkarepo publish minkade
   for every MinkaDE process) — a trailing `(deleted)` means an upgrade has replaced the
   file and the process is still running the old one. Same for `bartizan-lsp`, which the
   editor launches as `/usr/bin/bartizan-lsp`: every change needs the package **and** an LSP
-  restart. A `cargo build` or `cargo test` changes nothing that is running.
+  restart. `gpuwatchdog.service` is restarted by the package's pacman hook after an upgrade;
+  `sudo readlink /proc/$(systemctl show -P MainPID gpuwatchdog)/exe` shows which file it runs.
+  A `cargo build` or `cargo test` changes nothing that is running.
 - **The Rust config cannot reload in place: there is no Super+Shift+R.** An edit to the Rust
   under `ShojiWM/src/shojiwm_rs/examples/default_config/` (not its `assets/`, which are read
   from disk, see below) takes effect only after the minkade package is published and
