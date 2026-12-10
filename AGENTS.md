@@ -428,6 +428,10 @@ minkarepo publish minkade
   `/var/log/minka-resume-probe.log`. The user unit `minka-lid-guard` runs from the checkout and keeps
   a closed lid from sleeping while the dongle is attached, with a loud beep. The hooks run from
   `/usr/lib/systemd/system-sleep/`, so a change to them takes a `sudo install` again.
+- **The USB ethernet dongle's link is watched by `tools/net-watch/`** (10/12/2026): the user unit
+  `net-watch` (a copy of the one there) runs it from the checkout. When the router stops answering
+  over the dongle while Wi-Fi still reaches it, it records a capture and then turns ethernet off and
+  on in connman, which has ended every outage so far. It writes to `~/.local/state/minka/net-watch/`.
 - **The compositor keeps its memory in RAM** (27/11/2026; minkade 0.96.0-1 and older do not
   have it): the Rust config sets `ConfigBuilder::pin_memory` (`session::pin_memory()`, off
   when nested), and `shojiwm_rs::memory_pin` then calls

@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch the wired network (USB ethernet dongle) and renegotiate its link when it goes deaf
+Documentation=file:///home/seirra/Documents/src/MinkaDE/tools/net-watch/net-watch
+
+[Service]
+Type=simple
+ExecStart=/home/seirra/Documents/src/MinkaDE/tools/net-watch/net-watch
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=default.target

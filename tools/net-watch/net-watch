@@ -1,0 +1,128 @@
+#!/bin/bash
+# Watches the wired path (the USB ethernet dongle). When the router stops
+# answering over it while Wi-Fi still reaches the router, it records the
+# dongle's counters and temperature, then turns ethernet off and on in connman,
+# as Sophie does in cmst: the interface goes down and up, so the dongle and the
+# hub negotiate the link again, which is what has ended every outage.
+# (Reconnecting the wired service alone does not: it keeps the link, and on
+# 8/12/2026 it left the dead wire the default route with a 169.254 address.)
+# When the wire still does not answer, it disconnects the wired service, so
+# Wi-Fi carries the traffic, and tries again every 5 minutes. Every 5 minutes
+# it also notes the dongle's temperature and traffic.
+# It runs as the user unit net-watch.service (a copy of the one beside it in
+# ~/.config/systemd/user/), from login, and is started again a minute after it
+# stops; each run lasts 30 days.
+#   systemctl --user status net-watch      whether it runs
+#   systemctl --user stop net-watch        stops it until the next login
+#   systemctl --user disable --now net-watch   stops it for good
+# What it writes is in ~/.local/state/minka/net-watch/: watch.log (state
+# changes), temps.log, and capture-*.txt for each outage.
+set -u
+D=enp0s13f0u1
+W=wlan0
+DIR=${XDG_STATE_HOME:-$HOME/.local/state}/minka/net-watch
+mkdir -p "$DIR"
+FULL_CAPTURES=3          # outages recorded for 2 minutes before acting
+MAX_BOUNCES_A_DAY=12
+RETRY=300                # seconds between tries while the wire is set aside
+echo $$ > "$DIR/watch.pid"
+gw() { ip -4 route show default dev "$D" 2>/dev/null | gawk '{print $3; exit}'; }
+gw_wifi() { ip -4 route show default dev "$W" 2>/dev/null | gawk '{print $3; exit}'; }
+stat() { cat "/sys/class/net/$1/statistics/$2" 2>/dev/null; }
+alive() { ping -I "$1" -c 1 -W 2 -q "$2" >/dev/null 2>&1; }
+temp() { sed 's/ .*//' "/sys/class/net/$D/rtl_adv/temperature" 2>/dev/null; }
+service() { connmanctl services 2>/dev/null | gawk '/ethernet_.*_cable/{print $NF; exit}'; }
+usb=$(readlink -f "/sys/class/net/$D/device/..")
+sample() {
+    local g=$1
+    printf '%s mem avail=%sMiB stall=%s | temp=%sC | carrier=%s oper=%s | delivered rx=%s tx=%s | wifi rx=%s tx=%s | chip %s | usb urbnum=%s status=%s | neighbour=%s | router: wired=%s wifi=%s, 1.1.1.1 by wifi=%s\n' \
+        "$(date '+%H:%M:%S')" "$(gawk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)" "$(gawk '/^full/{print $2}' /proc/pressure/memory)" "$(temp)" \
+        "$(cat /sys/class/net/$D/carrier 2>/dev/null)" "$(cat /sys/class/net/$D/operstate 2>/dev/null)" \
+        "$(stat $D rx_packets)" "$(stat $D tx_packets)" "$(stat $W rx_packets)" "$(stat $W tx_packets)" \
+        "$(ethtool -S $D 2>/dev/null | sed 's/^ *//' | grep -E '^(rx_packets|tx_packets|rx_unicast|rx_broadcast|rx_multicast|rx_missed|tx_aborted|tx_submit|tx_back):' | tr -d ' ' | paste -sd' ')" \
+        "$(cat $usb/urbnum 2>/dev/null)" "$(cat $usb/power/runtime_status 2>/dev/null)" \
+        "$(ip -4 neigh show dev $D 2>/dev/null | gawk -v g="$g" '$1==g{print $NF}')" \
+        "$(alive $D $g && echo yes || echo no)" "$(alive $W "$(gw_wifi)" && echo yes || echo no)" "$(alive $W 1.1.1.1 && echo yes || echo no)"
+}
+say() { echo "$(date '+%-d/%-m/%Y %H:%M:%S') $*" >> "$DIR/watch.log"; }
+# The wire answers the router within a minute.
+wired_ok() {
+    local i g2
+    for i in $(seq 1 12); do sleep 5; g2=$(gw); if [ -n "$g2" ] && alive "$D" "$g2"; then return 0; fi; done
+    return 1
+}
+# Ethernet off and on in connman, which brings the link down and up again;
+# connman connects the wired service again by itself once it is on.
+bounce() {
+    [ "$(date +%F)" = "$day" ] || { day=$(date +%F); bounces=0; }
+    bounces=$((bounces + 1))
+    say "turning ethernet off and on in connman ($bounces today)"
+    connmanctl disable ethernet >> "$DIR/watch.log" 2>&1; sleep 3; connmanctl enable ethernet >> "$DIR/watch.log" 2>&1
+}
+# The wire still does not answer: it is set aside so that Wi-Fi carries the
+# traffic, and tried again every RETRY seconds (within the day's limit) until
+# it answers, or until she brings it back by hand.
+set_aside() {
+    local f=$1 s
+    while [ "$(date +%s)" -lt "$end" ]; do
+        s=$(service)
+        [ -n "$s" ] && connmanctl disconnect "$s" >> "$DIR/watch.log" 2>&1
+        say "the wire still does not answer: wired service disconnected, so Wi-Fi carries the traffic; trying again in $((RETRY / 60)) minutes"
+        sleep "$RETRY"
+        g2=$(gw)
+        if [ -n "$g2" ] && alive "$D" "$g2"; then say "BACK by hand"; return; fi
+        [ "$(date +%F)" = "$day" ] || { day=$(date +%F); bounces=0; }
+        if [ "$bounces" -ge "$MAX_BOUNCES_A_DAY" ]; then
+            say "$MAX_BOUNCES_A_DAY tries today: leaving the wire aside; connect it in cmst to try it"
+            while [ "$(date +%s)" -lt "$end" ]; do
+                sleep 30; g2=$(gw)
+                if [ -n "$g2" ] && alive "$D" "$g2"; then say "BACK by hand"; return; fi
+                [ "$(date +%F)" = "$day" ] || break
+            done
+            continue
+        fi
+        bounce
+        if wired_ok; then
+            { echo "# after turning ethernet off and on $(date '+%-d/%-m/%Y %H:%M:%S'): wire answers=yes"; sample "$(gw)"; } >> "$f"
+            say "BACK after turning ethernet off and on"; return
+        fi
+    done
+}
+captures=$(ls "$DIR"/capture-*.txt 2>/dev/null | wc -l)
+say "watching $D (pid $$), turning ethernet off and on after a capture; $captures captures so far"
+end=$(( $(date +%s) + 30*86400 )); misses=0; next_temp=0
+day=$(date +%F); bounces=0
+while [ "$(date +%s)" -lt "$end" ]; do
+    now=$(date +%s)
+    if [ "$now" -ge "$next_temp" ]; then
+        echo "$(date '+%-d/%-m %H:%M') temp=$(temp)C rx_bytes=$(stat $D rx_bytes) tx_bytes=$(stat $D tx_bytes)" >> "$DIR/temps.log"
+        next_temp=$((now + 300))
+    fi
+    g=$(gw)
+    if [ -z "$g" ] || [ "$(cat /sys/class/net/$D/carrier 2>/dev/null)" != 1 ]; then misses=0; sleep 15; continue; fi
+    if alive "$D" "$g"; then misses=0; sleep 15; continue; fi
+    misses=$((misses + 1))
+    if [ "$misses" -lt 3 ]; then sleep 10; continue; fi
+    misses=0
+    # The router has not answered over the wire three times in a row.
+    if ! alive "$W" "$(gw_wifi)"; then say "the router answers neither way: not a wired fault, nothing touched"; sleep 60; continue; fi
+    captures=$((captures + 1)); f="$DIR/capture-$(date '+%Y%m%d-%H%M%S').txt"
+    if [ "$captures" -le "$FULL_CAPTURES" ]; then n=24; else n=6; fi
+    say "OUTAGE: the router does not answer over $D but does over $W; recording $((n * 5)) s to $f"
+    { echo "# outage seen $(date '+%-d/%-m/%Y %H:%M:%S'); one line every 5 s"
+      echo "# flow control as the driver reads it: $(ethtool -a $D 2>/dev/null | grep -E '^(RX|TX):' | tr -s '\t ' ' ' | paste -sd' ')"
+      for i in $(seq 1 "$n"); do sample "$g"; sleep 5; done; } >> "$f"
+    # Back by itself, or by her hand, while it was recorded.
+    g2=$(gw); if [ -n "$g2" ] && alive "$D" "$g2"; then say "BACK by itself or by hand"; continue; fi
+    [ "$(date +%F)" = "$day" ] || { day=$(date +%F); bounces=0; }
+    if [ "$bounces" -ge "$MAX_BOUNCES_A_DAY" ]; then set_aside "$f"; continue; fi
+    bounce
+    if wired_ok; then
+        { echo "# after turning ethernet off and on $(date '+%-d/%-m/%Y %H:%M:%S'): wire answers=yes"; sample "$(gw)"; } >> "$f"
+        say "BACK after turning ethernet off and on"
+    else
+        { echo "# after turning ethernet off and on $(date '+%-d/%-m/%Y %H:%M:%S'): wire answers=no"; sample "$(gw)"; } >> "$f"
+        set_aside "$f"
+    fi
+done
+say "stopped after 30 days"; rm -f "$DIR/watch.pid"
