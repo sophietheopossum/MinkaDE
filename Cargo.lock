@@ -1887,6 +1887,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpuwatchdog"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "guillotiere"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3055,6 +3062,7 @@ version = "0.1.0"
 dependencies = [
  "MinkaFX",
  "bartizan-lsp",
+ "gpuwatchdog",
  "keysend",
  "libc",
  "minka-ledger",

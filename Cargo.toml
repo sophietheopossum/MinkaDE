@@ -36,6 +36,7 @@ members = [
     "minka-note",
     "minka-save",
     "minka-settings",
+    "tools/gpuwatchdog",
     "tools/keysend",
     "tools/md3e-trial",
 ]
