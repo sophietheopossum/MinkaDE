@@ -143,7 +143,10 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
   and toolkit themes every app installs.
 - **Profiles and `[patch]` tables live only in the root `Cargo.toml`.** Cargo ignores them in a
   member, and in ShojiWM's workspace when minka builds its crates. The wgpu patch is pinned to
-  the revision in `AntiWebUI/Cargo.lock`; the smithay patch mirrors ShojiWM's own.
+  the revision in `AntiWebUI/Cargo.lock`; the smithay patch mirrors ShojiWM's own. The dev
+  profile, which tests build with, keeps line tables only (11/12/2026): panics and backtraces
+  have their file and line, a debugger has no variables, and the ledger window's test binary is
+  211 MB where full debug info made it 500 MB.
 - **A new crate of hers joins `members`**, and a new app joins the table in `minka/src/main.rs`
   as a library with a `pub fn main`. A directory with a crate that is not hers (an upstream
   project, or makepkg sources under MinkaPKG) goes in `exclude`. Otherwise cargo refuses to build

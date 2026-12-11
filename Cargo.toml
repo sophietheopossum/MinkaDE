@@ -67,6 +67,13 @@ codegen-units = 16
 incremental = true
 debug = "line-tables-only"
 
+# Tests and debug builds keep the file and line of each frame, for panics and
+# backtraces, but not what a debugger needs to show variables. With full debug
+# info the ledger window's test binary was 500 MB, linked and written out again
+# on every test build (11/12/2026).
+[profile.dev]
+debug = "line-tables-only"
+
 # These three asked for opt-level 2 in their own manifests. It now applies
 # to their own code only; their dependencies are shared at the default.
 [profile.release.package.bartizan-lsp]
