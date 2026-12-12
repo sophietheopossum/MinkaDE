@@ -29,6 +29,7 @@ codex-jail --ro ~/Documents/notes --rw ~/.config/kitty
 codex-jail --inspect-host          # /sys, /var/log and the package database, read-only
 codex-jail --shell                 # a shell in the jail, to look around
 codex-jail --print                 # the command it would run
+codex-jail --run --offline -- cargo test -p minka-save   # another program in the jail, no Codex
 ```
 
 Jail options come first. The first argument that is not one, or `--`, starts Codex's own.

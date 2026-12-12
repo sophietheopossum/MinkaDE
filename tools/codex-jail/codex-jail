@@ -12,6 +12,10 @@
 # inner sandbox that takes it from the commands, and --net gives it back.
 #
 #   codex-jail [JAIL OPTIONS] [--] [CODEX ARGUMENTS]
+#   codex-jail --run [JAIL OPTIONS] [--] COMMAND [ARGUMENTS]
+#
+# --run puts another program in the same jail, without Codex and without
+# Codex's own state.
 #
 # Run `codex-jail --help` for the options. Install a COPY of this file in
 # ~/.local/bin, never a link into a checkout: the jail can write the
@@ -26,6 +30,7 @@ end
 
 function usage
     echo "usage: codex-jail [JAIL OPTIONS] [--] [CODEX ARGUMENTS]
+       codex-jail --run [JAIL OPTIONS] [--] COMMAND [ARGUMENTS]
 
 Runs Codex in a bubblewrap jail around the git repository you are in, with no
 approval prompts. Inside, the model's commands can write the project (not its
@@ -42,6 +47,14 @@ Jail options, before any Codex argument:
   --no-limit       do not put the jail in a memory-capped systemd scope
   --shell          start a shell in the jail instead of Codex (jail only,
                    without Codex's own sandbox: for looking around)
+  --run            run COMMAND in the jail instead of Codex (jail only, and
+                   without ~/.codex: for a program that builds or runs what
+                   is in the project, as rust-analyzer does)
+  --offline        no network in the jail at all (not for Codex itself,
+                   which needs it: with --run or --shell)
+  --superproject   when the repository is a submodule, jail the outermost
+                   repository it belongs to
+  --quiet          no banner and no closing reminder
   --print          print the command that would run, and stop
   -h, --help       this text (for Codex's own: codex-jail -- --help)
 
@@ -84,6 +97,10 @@ set -l inspect 0
 set -l kache 0
 set -l limit 1
 set -l shell 0
+set -l run 0
+set -l offline 0
+set -l super 0
+set -l quiet 0
 set -l print 0
 set -l rest
 
@@ -122,6 +139,18 @@ while test $i -le $n
         case --shell
             set shell 1
             set i (math $i + 1)
+        case --run
+            set run 1
+            set i (math $i + 1)
+        case --offline
+            set offline 1
+            set i (math $i + 1)
+        case --superproject
+            set super 1
+            set i (math $i + 1)
+        case --quiet
+            set quiet 1
+            set i (math $i + 1)
         case --print
             set print 1
             set i (math $i + 1)
@@ -139,17 +168,27 @@ if test $i -le $n
     set rest $argv[$i..-1]
 end
 
-# What would undo the jail from inside Codex's own arguments.
-for a in $rest
-    switch $a
-        case --dangerously-bypass-approvals-and-sandbox --yolo --approve-for-me --remote '--remote=*' --cloud '*danger-full-access*'
-            die "$a is not for a jailed session (codex-host is the way to work on the host)"
+# Codex is what runs unless a shell or another command was asked for.
+set -l codex 1
+if test $shell -eq 1; or test $run -eq 1
+    set codex 0
+end
+test $shell -eq 1; and test $run -eq 1; and die "--shell and --run: one of them"
+test $run -eq 1; and test (count $rest) -eq 0; and die "--run needs a command"
+if test $codex -eq 1
+    test $offline -eq 1; and die "--offline would cut Codex off from its model: it is for --run and --shell"
+    # What would undo the jail from inside Codex's own arguments.
+    for a in $rest
+        switch $a
+            case --dangerously-bypass-approvals-and-sandbox --yolo --approve-for-me --remote '--remote=*' --cloud '*danger-full-access*'
+                die "$a is not for a jailed session (codex-host is the way to work on the host)"
+        end
     end
 end
 
 # ── the project ──────────────────────────────────────────────────────────
 command -q bwrap; or die "bubblewrap (bwrap) is not installed"
-command -q codex; or die "codex is not installed"
+test $codex -eq 1; and not command -q codex; and die "codex is not installed"
 
 set -l cwd (path resolve -- $PWD)
 if test "$cwd" = /; or test "$cwd" = "$home"
@@ -158,6 +197,15 @@ end
 set -l repo (git rev-parse --show-toplevel 2>/dev/null)
 or die "$cwd is not inside a git repository"
 set repo (path resolve -- $repo)
+# A crate in a submodule is built from the workspace above it, so a program
+# that builds needs the whole of the outermost repository.
+if test $super -eq 1
+    while true
+        set -l above (git -C $repo rev-parse --show-superproject-working-tree 2>/dev/null)
+        test -n "$above"; or break
+        set repo (path resolve -- $above)
+    end
+end
 if is_inside $home $repo
     die "the repository here is $repo, which holds your whole home: not mounting that"
 end
@@ -165,7 +213,7 @@ end
 # Where git keeps this checkout's own state, when that is outside it (a
 # submodule opened alone, a linked worktree).
 set -l gitdirs
-for d in (git rev-parse --absolute-git-dir 2>/dev/null) (git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+for d in (git -C $repo rev-parse --absolute-git-dir 2>/dev/null) (git -C $repo rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
     set d (path resolve -- $d)
     if not is_inside $d $repo; and not contains -- $d $gitdirs
         set -a gitdirs $d
@@ -201,7 +249,7 @@ end
 set -l uid (id -u)
 set -l codex_home $home/.codex
 set -q CODEX_HOME; and set codex_home (path resolve -- $CODEX_HOME)
-mkdir -p $codex_home
+test $run -eq 1; or mkdir -p $codex_home
 set -l cache_root $home/.cache
 set -q XDG_CACHE_HOME; and set cache_root (path resolve -- $XDG_CACHE_HOME)
 # The jail's own ~/.cache, kept on disk between runs: not yours, and not RAM.
@@ -217,8 +265,12 @@ set -l b \
     --tmpfs /run --perms 0700 --dir /run/user/$uid \
     --tmpfs /var --dir /var/tmp \
     --size 268435456 --tmpfs /home --dir $home \
-    --bind $jail_cache $home/.cache \
-    --bind $codex_home $codex_home
+    --bind $jail_cache $home/.cache
+# Codex's login and sessions: not for a program that is not Codex.
+test $run -eq 1; or set -a b --bind $codex_home $codex_home
+# Codex reaches its model over the network, so its jail keeps it. A program
+# that only builds does not.
+test $offline -eq 1; and set -a b --unshare-net
 
 # A terminal that can be written into from inside is a way out. Kernels with
 # dev.tty.legacy_tiocsti=0 have closed it; elsewhere the jail gets its own
@@ -236,8 +288,10 @@ end
 # Codex outside the jail may have a background server running, with its
 # sockets and locks in these. A jailed Codex that reached it would be giving
 # its commands to a process that is not in the jail.
-for d in ipc app-server-control app-server-daemon
-    test -d $codex_home/$d; and set -a b --tmpfs $codex_home/$d
+if test $run -eq 0
+    for d in ipc app-server-control app-server-daemon
+        test -d $codex_home/$d; and set -a b --tmpfs $codex_home/$d
+    end
 end
 
 # Cargo's home at its real path and read-only, so the paths cargo records in
@@ -284,8 +338,13 @@ if test $kache -eq 1
 end
 
 # ── the environment: none of yours but what a terminal program needs ─────
-set -l term $TERM
-test -e /usr/share/terminfo/(string sub -l 1 -- "$term")/$term; or set term xterm-256color
+# A service has no TERM at all, and a variable that is not set would be no
+# argument, not an empty one.
+set -l term dumb
+if set -q TERM; and test -n "$TERM"
+    set term xterm-256color
+    test -e /usr/share/terminfo/(string sub -l 1 -- "$TERM")/"$TERM"; and set term "$TERM"
+end
 set -l jobs 2
 set -q CODEX_JAIL_JOBS; and set jobs $CODEX_JAIL_JOBS
 set -l jpath /usr/local/bin:/usr/bin
@@ -294,11 +353,23 @@ set -a b --clearenv \
     --setenv HOME $home --setenv USER $USER --setenv LOGNAME $USER \
     --setenv SHELL /usr/bin/bash --setenv PATH $jpath \
     --setenv TERM $term --setenv XDG_RUNTIME_DIR /run/user/$uid \
-    --setenv CODEX_HOME $codex_home --setenv CODEX_JAIL 1 \
-    --setenv CARGO_BUILD_JOBS $jobs
-for v in LANG LC_ALL LC_CTYPE LC_MESSAGES TZ COLORTERM NO_COLOR OPENAI_API_KEY OPENAI_BASE_URL
+    --setenv CODEX_JAIL 1
+set -l kept LANG LC_ALL LC_CTYPE LC_MESSAGES TZ COLORTERM NO_COLOR
+if test $run -eq 1
+    # Another program keeps its own pace unless told: rust-analyzer's checks
+    # are the ones the editor waits for.
+    set -q CODEX_JAIL_JOBS; and set -a b --setenv CARGO_BUILD_JOBS $jobs
+    set -a kept RUST_BACKTRACE RA_LOG RA_PROFILE
+else
+    set -a b --setenv CODEX_HOME $codex_home --setenv CARGO_BUILD_JOBS $jobs
+    set -a kept OPENAI_API_KEY OPENAI_BASE_URL
+end
+for v in $kept
     set -q $v; and set -a b --setenv $v $$v
 end
+# Nothing to download with, and cargo's home is read-only: cargo is told, so
+# it says which crate is missing and does not wait on a name lookup.
+test $offline -eq 1; and set -a b --setenv CARGO_NET_OFFLINE true
 # No kache in the jail unless asked: its cache would be a new one, in RAM.
 test $kache -eq 1; or set -a b --setenv RUSTC_WRAPPER ""
 set -a b --chdir $cwd
@@ -307,6 +378,8 @@ set -a b --chdir $cwd
 set -l inner
 if test $shell -eq 1
     set inner /usr/bin/bash $rest
+else if test $run -eq 1
+    set inner $rest
 else
     # Codex's own sandbox, around every command the model runs: writes only
     # in the project (never .git), /tmp and the roots below, and no network
@@ -359,19 +432,26 @@ end
 for p in $ro_paths
     set -a open "read-only: $p"
 end
-if isatty stderr
-    set_color --bold green >&2
-    echo "● JAILED Codex in $repo" >&2
-    set_color normal >&2
-else
-    echo "● JAILED Codex in $repo" >&2
-end
-if test (count $open) -gt 0
-    for o in $open
-        echo "  open: $o" >&2
+set -l what Codex
+test $run -eq 1; and set what (path basename -- $rest[1])
+test $shell -eq 1; and set what "a shell"
+if test $quiet -eq 0
+    if isatty stderr
+        set_color --bold green >&2
+        echo "● JAILED $what in $repo" >&2
+        set_color normal >&2
+    else
+        echo "● JAILED $what in $repo" >&2
     end
-else
-    echo "  nothing else is open: no network for commands, no home, no session" >&2
+    if test (count $open) -gt 0
+        for o in $open
+            echo "  open: $o" >&2
+        end
+    else if test $offline -eq 1
+        echo "  nothing else is open: no network, no home, no session" >&2
+    else
+        echo "  nothing else is open: no network for commands, no home, no session" >&2
+    end
 end
 
 # One list, because fish will not run a command whose first word expands to
@@ -387,6 +467,7 @@ set -l made
 for g in (git_entries $repo)
     contains -- $g $dotgits; or set -a made $g
 end
+test $quiet -eq 1; and test (count $made) -eq 0; and exit $code
 echo >&2
 if test (count $made) -gt 0
     isatty stderr; and set_color --bold red >&2
@@ -396,6 +477,7 @@ if test (count $made) -gt 0
     end
     isatty stderr; and set_color normal >&2
 end
+test $quiet -eq 1; and exit $code
 echo "$prog: the jail is closed. Before trusting what it left, on the host:" >&2
 echo "    git -C $repo status" >&2
 echo "    git -C $repo diff" >&2

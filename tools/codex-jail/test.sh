@@ -13,7 +13,9 @@ JAIL=${JAIL:-$here/codex-jail}
 HOST=${HOST:-$here/codex-host}
 mkdir -p "$HOME/.cache/codex-jail"
 T=$(mktemp -d "$HOME/.cache/codex-jail/test.XXXXXX")
-trap 'rm -rf "$T"' EXIT
+# The second is where bubblewrap made the mount points for $T, in the jail's
+# own cache: this repository is under ~/.cache, which the jail covers.
+trap 'rm -rf "$T" "$HOME/.cache/codex-jail/cache/codex-jail/$(basename "$T")"' EXIT
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok    %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; }
@@ -109,6 +111,22 @@ if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/systemd/private" ]; then
   case "$cg" in *.scope) ok "the jail runs in a scope of its own";; *) bad "the jail runs in a scope of its own" "cgroup: $cg";; esac
   [ "$max" = 8589934592 ] && ok "capped at 8G" || bad "capped at 8G" "memory.max: $max"
 else echo "  skip  no systemd user session"; fi
+
+echo "another program in the jail (--run)"
+expect "--run needs a command" 2 "--run needs a command" "$JAIL" --run
+expect "--offline is not for Codex itself" 2 "cut Codex off" "$JAIL" --offline
+expect "--shell and --run together" 2 "one of them" "$JAIL" --shell --run true
+run_in() { local name=$1 text=$2 cmd=$3; shift 3; says "$name" "$text" "$JAIL" --run --no-limit "$@" -- /usr/bin/bash -c "$cmd"; }
+run_in "it runs the command, in the jail" "bwrap" 'cat /proc/1/comm'
+run_in "Codex's login and sessions are not there" "none" 'ls -d ~/.codex 2>/dev/null || echo none'
+run_in "--offline: no network, and cargo is told" "none true" 'curl -sS -m 4 -o /dev/null https://example.com 2>/dev/null && printf "net " || printf "none "; echo $CARGO_NET_OFFLINE' --offline
+out=$("$JAIL" --run --offline --no-limit --print true 2>&1)
+case $out in *--unshare-net*) ok "--offline unshares the network";; *) bad "--offline unshares the network";; esac
+[ -z "$("$JAIL" --run --quiet --no-limit -- /usr/bin/true 2>&1)" ] && ok "--quiet says nothing" || bad "--quiet says nothing"
+# What a service starts has a HOME and a PATH and little else.
+says "it starts with a service's environment (no TERM, no USER)" "dumb $USER" env -i HOME="$HOME" PATH=/usr/bin "$JAIL" --run --quiet --no-limit -- /usr/bin/bash -c 'echo "$TERM $USER"'
+( cd sub && says "from a submodule, the jail is the submodule" "gone" "$JAIL" --run --no-limit -- /usr/bin/bash -c 'test -e ../file.txt && echo there || echo gone' )
+( cd sub && says "--superproject: the jail is the outermost repository" "hello" "$JAIL" --run --superproject --no-limit -- /usr/bin/bash -c 'cat ../file.txt' )
 
 echo "codex-host"
 expect "refuses --yolo" 2 "refused" "$HOST" --yolo
