@@ -10,8 +10,11 @@ would, and runs its install.sh with stand-ins first on PATH:
   argument stops it, and the tests refuse to run as root, so a path it
   missed reaches the real /usr only as an ordinary user, and fails.
 - systemctl only logs, so the session's real portal is never restarted.
-- qs, Xwayland, kitty, pipewire and python3 exist, so no dependency prompt
-  asks anything. stdin is closed, so a prompt would fail the test.
+- Xwayland, kitty, pipewire and python3 exist, so no dependency prompt
+  asks anything. stdin is closed, so a prompt would fail the test. There is
+  no stand-in for qs: nothing installed is QML. A machine that has
+  Quickshell would not notice install.sh asking for it again, so one test
+  reads the list of what it asks for.
 - cargo, for --from-source, writes a stand-in for each package it is asked
   for where cargo puts a release build's (src/target/release/).
 The minka installed is test_make_tarball's stand-in, and MINKA_BIN points the
@@ -19,7 +22,9 @@ launchers at it, so a real /usr/bin/minka never runs. MINKA_KEEP points the
 shell's and MinkaMon's launchers at the minka-keep installed with it, so a
 real /usr/lib/minka/minka-keep never runs either. The one test that leaves
 it unset puts a stand-in keeper beside the launchers. HOME and the XDG dirs
-are temp dirs too.
+are temp dirs too, XDG_DATA_HOME among them: MinkaLedger's desktop entry is
+run here as the start menu runs it, with --default-book, and the default
+book is under that directory.
 """
 
 import json
@@ -72,6 +77,7 @@ for i, arg in enumerate(args):
 MINKA_MAIN = os.path.join(REPO, "minka/src/main.rs")
 # MinkaConf's desktop entry, which the start menu runs.
 MINKACONF_ENTRY = "MinkaConf/dist/MinkaConf.desktop"
+MINKALEDGER_ENTRY = "MinkaLedger/dist/MinkaLedger.desktop"
 
 
 def entry_exec(path):
@@ -118,6 +124,10 @@ OLDER_INSTALL = (
     "usr/share/minka/MinkaShot/shell.qml",
     # MinkaConf's QML app, installed up to 0.98.0.
     "usr/share/minka/MinkaConf/shell.qml",
+    # MinkaLedger's QML window, the last QML there was, installed up to
+    # 0.99.4 with its own copies of the shared singletons.
+    "usr/share/minka/MinkaLedger/shell.qml",
+    "usr/share/minka/MinkaLedger/Proustite/qmldir",
 )
 TYPESCRIPT_INSTALL = (
     "usr/lib/shojiwm/runtime/index.js",
@@ -168,7 +178,7 @@ class Install(Checkout):
         self.systemctl_log = os.path.join(self.tmp, "systemctl.log")
         self.cargo_log = os.path.join(self.tmp, "cargo.log")
         self.stub("sudo", SUDO)
-        for name in ("qs", "Xwayland", "kitty", "pipewire", "python3"):
+        for name in ("Xwayland", "kitty", "pipewire", "python3"):
             self.stub(name, "exit 0\n")
         self.stub("systemctl", 'printf "%s\\n" "$*" >> "$FAKE_SYSTEMCTL_LOG"\n')
         cargo = os.path.join(self.bin, "cargo")
@@ -178,6 +188,7 @@ class Install(Checkout):
         self.env.update(FAKE_ROOT=self.root, HOME=self.home,
                         XDG_CONFIG_HOME=os.path.join(self.home, ".config"),
                         XDG_STATE_HOME=os.path.join(self.home, ".local/state"),
+                        XDG_DATA_HOME=os.path.join(self.home, ".local/share"),
                         MINKA_BIN=self.at("/usr/bin/minka"),
                         MINKA_KEEP=self.at("/usr/lib/minka/minka-keep"),
                         FAKE_SYSTEMCTL_LOG=self.systemctl_log, FAKE_CARGO_LOG=self.cargo_log)
@@ -250,10 +261,18 @@ class Install(Checkout):
                 where = ("/usr/lib/minka/" if name == "xwayland-satellite" else "/usr/bin/") + name
                 with self.subTest(name=name):
                     self.assertEqual(os.path.realpath(self.at(where)), minka)
-        # The one QML app left has the shared singletons in its own tree.
-        self.assertTrue(os.path.isfile(self.at("/usr/share/minka/MinkaLedger/Proustite/qmldir")))
-        # MinkaConf has no tree any more: its QML app was deleted on 5/12/2026.
+        # No QML is installed. MinkaLedger's window was the last, up to
+        # 0.99.4, and MinkaConf's app was deleted on 5/12/2026.
+        self.assertFalse(os.path.lexists(self.at("/usr/share/minka/MinkaLedger")))
         self.assertFalse(os.path.lexists(self.at("/usr/share/minka/MinkaConf")))
+
+    def test_install_looks_for_these_programs_and_no_others(self):
+        """What install.sh looks for before it installs anything. Quickshell
+        left the list on 12/12/2026 with the last QML, and no other test
+        would notice it back on a machine that has qs."""
+        with open(os.path.join(REPO, "packaging/install.sh")) as script:
+            looked_for = re.findall(r"(?m)^\s*need (\S+)", script.read())
+        self.assertEqual(looked_for, ["python3", "Xwayland", "kitty", "cargo"])
 
     def test_prebuilt_install_writes_no_typescript_config(self):
         self.install()
@@ -297,20 +316,30 @@ class Install(Checkout):
         MinkaConf has no launcher: the start menu runs its desktop entry's
         Exec line, the real one, which names the installed minka-keep by its
         full path. Run from the fake root, it starts `minka minkaconf` once
-        with its output in minkaconf.log."""
+        with its output in minkaconf.log.
+
+        MinkaLedger's entry is the same, and passes --default-book: the
+        window opens no book unless one is named, and the start menu is
+        where the default book, her own, is meant."""
         for path in ("MinkaMon/dist/minkamon", "MinkaShell/dist/minkashell",
                      "packaging/minka-keep"):
             with open(os.path.join(REPO, path), "rb") as real:
                 self.write(path, real.read(), 0o755)
-        with open(os.path.join(REPO, MINKACONF_ENTRY), "rb") as real:
-            self.write(MINKACONF_ENTRY, real.read(), 0o644)
+        for entry in (MINKACONF_ENTRY, MINKALEDGER_ENTRY):
+            with open(os.path.join(REPO, entry), "rb") as real:
+                self.write(entry, real.read(), 0o644)
         self.install()
         minka = self.at("/usr/bin/minka")
         start_menu = entry_exec(self.at("/usr/share/applications/MinkaConf.desktop"))
         self.assertEqual(start_menu, ["/usr/lib/minka/minka-keep", "--once", "minkaconf"])
+        ledger_menu = entry_exec(self.at("/usr/share/applications/MinkaLedger.desktop"))
+        self.assertEqual(ledger_menu, ["/usr/lib/minka/minka-keep", "--once", "minkaledger",
+                                       "--default-book"])
         runs = ((["/usr/bin/minkamon", "/usr/share/minka/MinkaMon"], "minkamon", "minkamon"),
                 # As the start menu starts MinkaConf.
                 (start_menu, "minkaconf", "minkaconf"),
+                # And MinkaLedger's window, on the default book.
+                (ledger_menu, "minkaledger", "minkaledger --default-book"),
                 (["/usr/share/minka/MinkaShell/dist/minkashell", "/usr/share/minka/MinkaShell"],
                  "minkashell", "minkashell"),
                 # As the session config starts MinkaShot's daemon.
@@ -403,12 +432,14 @@ class Install(Checkout):
         for launcher in launchers:
             with open(os.path.join(REPO, launcher)) as script:
                 named |= {path.rstrip(".") for path in re.findall(r"/usr/[\w./-]+", script.read())}
-        # What MinkaConf's desktop entry runs: the keeper by its full path,
-        # for a name that is a plain link to minka, so `minkaconf --help`
-        # prints in a terminal.
-        keeper, *_, app = entry_exec(os.path.join(REPO, MINKACONF_ENTRY))
-        named.add(keeper)
-        self.assertEqual(os.readlink(self.at(f"/usr/bin/{app}")), "minka")
+        # What MinkaConf's and MinkaLedger's desktop entries run: the keeper
+        # by its full path, for a name that is a plain link to minka, so
+        # `minkaconf --help` prints in a terminal.
+        for entry in (MINKACONF_ENTRY, MINKALEDGER_ENTRY):
+            keeper, once, app, *_ = entry_exec(os.path.join(REPO, entry))
+            named.add(keeper)
+            self.assertEqual(once, "--once", entry)
+            self.assertEqual(os.readlink(self.at(f"/usr/bin/{app}")), "minka", entry)
         # The AntiWebUI apps' own fallbacks, such as the shell's assets.
         for app in ("MinkaShell", "MinkaMon"):
             for name in os.listdir(os.path.join(REPO, app, "src")):

@@ -7,9 +7,8 @@
 # overlay, the MinkaShell shell, the MinkaMon system monitor, MinkaShot's
 # screenshot daemon and commands and the other Minka apps, each run through
 # a link named after it. Beside it go the compositor's shaders and icons,
-# the one QML app left (MinkaLedger's window) with the shared Proustite /
-# MinkaLink singletons, a "Minka" Wayland session entry for your display
-# manager, and the apps' launchers.
+# the shell's and the monitor's assets, a "Minka" Wayland session entry for
+# your display manager, and the apps' launchers.
 #
 # Usage:
 #   ./install.sh                 install the prebuilt x86_64 binary (default)
@@ -45,7 +44,6 @@ done
 # ── dependency sanity check ──────────────────────────────────────────────
 missing=()
 need() { command -v "$1" >/dev/null 2>&1 || missing+=("$1${2:+ ($2)}"); }
-need qs "quickshell - renders MinkaLedger's window"
 need python3 "MinkaShell's per-app mute"
 need Xwayland "X11 application support"
 need kitty "default terminal (Super+T)"
@@ -80,14 +78,16 @@ fi
 echo ">> installing system files (sudo)"
 # The directories named minka* (/usr/share/minka, /usr/lib/minka and the
 # like) are MinkaDE's alone. They go first, so a file an older install left
-# in one does not outlive this one: a removed QML file would keep loading.
+# in one does not outlive this one: a removed QML file kept loading, while
+# there was QML.
 mapfile -t trees < <(find usr -type d -name 'minka*' -prune -printf '/%p\n')
 sudo rm -rf "${trees[@]}"
 # And what older tarballs installed that this one no longer has: MinkaSyu's
 # QML window, up to 0.92.0, and up to 0.96.0 the MinkaCap name, which
 # MinkaShot's QML daemon ran. That daemon's own tree was in
 # /usr/share/minka, and went with it above, as did MinkaConf's QML app
-# (/usr/share/minka/MinkaConf, up to 0.98.0).
+# (/usr/share/minka/MinkaConf, up to 0.98.0) and MinkaLedger's, the last
+# QML there was (/usr/share/minka/MinkaLedger, up to 0.99.4).
 sudo rm -rf /usr/share/minka-syu
 sudo rm -f /usr/bin/MinkaCap
 

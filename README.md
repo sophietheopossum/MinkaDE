@@ -15,7 +15,7 @@ breaks, along with `~/.local/state/minka/minkashell.log` and
 
 | path            | contents                                                        |
 |-----------------|-----------------------------------------------------------------|
-| `usr/`          | what `install.sh` copies to `/usr`, as it is laid out there: `bin/minka`, the one prebuilt x86_64 binary (the compositor with Minka's config compiled in, its portal, xwayland-satellite, MinkaShell, MinkaMon, MinkaFX, MinkaShot's screenshot daemon and commands and the other Minka apps), with a link to it named after each; `share/minka/`, the one QML app not yet ported to AntiWebUI (MinkaLedger's window), the shell's and MinkaMon's assets, and the compositor's shaders and icons (`shojiwm/`); the session entry, desktop entries, launchers and portal service files |
+| `usr/`          | what `install.sh` copies to `/usr`, as it is laid out there: `bin/minka`, the one prebuilt x86_64 binary (the compositor with Minka's config compiled in, its portal, xwayland-satellite, MinkaShell, MinkaMon, MinkaFX, MinkaShot's screenshot daemon and commands and the other Minka apps), with a link to it named after each; `share/minka/`, the shell's and MinkaMon's assets, and the compositor's shaders and icons (`shojiwm/`); the session entry, desktop entries, launchers and portal service files |
 | `src/`          | full sources, for `--from-source` installs                      |
 | `install.sh`, `uninstall.sh` | the installer, and its undo, which removes what `usr/` holds |
 
@@ -23,9 +23,6 @@ breaks, along with `~/.local/state/minka/minkashell.log` and
 
 Required at runtime:
 
-- **quickshell** (`qs`) — renders MinkaLedger's window, until it moves to
-  AntiWebUI
-  (Arch: AUR `quickshell`; Fedora COPR / Nix packages exist; otherwise build from source)
 - **pipewire + wireplumber** — audio and screen sharing
 - **xorg-xwayland** — X11 app support
 - **kitty** — default terminal (Super+T)
