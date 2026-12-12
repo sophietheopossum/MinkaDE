@@ -111,7 +111,7 @@ Each is a git submodule unless marked.
 |------------|------|
 | The root `Cargo.toml`, `minka/`, a new crate or app, rust-analyzer's project list | `minka/AGENTS.md` |
 | `packaging/`, the minkade package, launchers and the keeper, what the session really runs | `packaging/AGENTS.md` |
-| `tools/`: the GPU watchdog, the sleep guards, the network watch | `tools/AGENTS.md` |
+| `tools/`: the GPU watchdog, the sleep guards, the network watch, the jail Codex runs in | `tools/AGENTS.md` |
 | `minka-note/`, `minka-instance/`, `minka-settings/`, `minka-save/` | the `AGENTS.md` in each |
 | `MinkaIPC/` | `MinkaIPC/AGENTS.md` |
 | `MinkaLedger/`: the core, the new window, the old QML window, throwaway books | `MinkaLedger/AGENTS.md` |

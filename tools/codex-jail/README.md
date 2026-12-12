@@ -1,0 +1,116 @@
+# codex-jail and codex-host
+
+Two launchers for the Codex CLI, written on 12/12/2026 for codex-cli 0.174.0 and bubblewrap 0.13.
+
+- **`codex-jail`** runs Codex with no approval prompts, inside a jail around the git repository
+  you are in. It is the everyday one.
+- **`codex-host`** runs Codex on the machine itself, with no jail, and Codex asks before each
+  command that needs more than its own sandbox gives. It is for the rare job the jail cannot hold:
+  `systemctl`, packages, edits across the host.
+
+## Install
+
+```sh
+install -m 755 tools/codex-jail/codex-jail tools/codex-jail/codex-host ~/.local/bin/
+```
+
+Install **copies, never links**. The jail can write this checkout, so a link would let whatever
+runs in the jail rewrite its own jailer. After a change here, read the diff, then install again.
+
+## Use
+
+```sh
+cd ~/Documents/src/MinkaDE
+codex-jail                         # the interactive session, jailed
+codex-jail "fix the failing test"  # with a first prompt
+codex-jail exec "..."              # Codex's own subcommands work the same way
+codex-jail --net                   # the model's commands may use the network
+codex-jail --ro ~/Documents/notes --rw ~/.config/kitty
+codex-jail --inspect-host          # /sys, /var/log and the package database, read-only
+codex-jail --shell                 # a shell in the jail, to look around
+codex-jail --print                 # the command it would run
+```
+
+Jail options come first. The first argument that is not one, or `--`, starts Codex's own.
+
+## What is inside
+
+Two layers, and each does what the other cannot.
+
+**The jail (bubblewrap)** is what Codex itself, and everything it starts, can see:
+
+| | |
+|---|---|
+| the repository | read-write, at its real path |
+| `.git/hooks`, `.git/config`, each submodule's, and each submodule's `.git` file | read-only |
+| `/usr`, `/etc` | read-only |
+| `~/.codex` | read-write: Codex's login, sessions and settings |
+| `~/.cargo` | read-only, at its real path, so cargo's records in `target/` match your own builds |
+| `~/.cache` | a directory of the jail's own (`~/.cache/codex-jail/cache` outside), kept between runs |
+| the rest of your home | not there |
+| `/tmp`, `/run`, `/var` | empty and in memory; `/tmp` holds up to 4 GB |
+| your session: Wayland, D-Bus, the compositor's socket, the SSH agent | not there |
+| your environment | cleared, but for the terminal, the locale and an OpenAI key if one is set |
+| other processes | not visible |
+| the network | **there**, because Codex needs it to reach its model |
+
+**Codex's own sandbox**, inside the jail, is what each command the model runs gets on top:
+
+- writes only in the repository (never its `.git`, `.codex` or `.agents`), `/tmp`, the jail's
+  `~/.cache` and anything given with `--rw`;
+- **no network**, unless `--net`;
+- approvals are off: a command the sandbox stops is an error the model sees, not a question.
+
+So the model's commands cannot commit, cannot reach the network and cannot leave the repository,
+and Codex itself cannot see your home or your session.
+
+The whole jail runs in a systemd scope capped at 8 GB (slowed from 5 GB), at low priority, with
+`CARGO_BUILD_JOBS=2`, so a build in it cannot starve the desktop. `CODEX_JAIL_MEM_HIGH`,
+`CODEX_JAIL_MEM_MAX`, `CODEX_JAIL_MEM_SWAP` and `CODEX_JAIL_JOBS` change the figures, and
+`--no-limit` drops the scope.
+
+There is no kache in the jail unless `--kache` shares the host's cache: without it the jail's
+kache would start a new cache. `target/` is the checkout's own either way.
+
+## Where it differs from the spec it was built from
+
+- **No `--unshare-net` on the jail.** That would cut Codex off from its own model, so the session
+  would start and never answer. The network is taken from the model's commands by Codex's sandbox
+  instead, and `--net` means "commands too". `test.sh` fails if the jail ever unshares the network.
+- **Home is at its real path, not under `/tmp`.** Cargo records the absolute paths of its registry
+  in `target/`. A different `$HOME` in the jail would make every jailed build rebuild the world,
+  and every build of yours afterwards rebuild it back.
+- **Codex's sandbox stays on inside, where the spec had full bypass.** It is what makes "no
+  network" possible, and it keeps `.git` read-only.
+- **More is kept out than the spec asked:** the environment, the daemon another Codex window may
+  have running (a jailed Codex that reached it would hand its commands to a process outside the
+  jail), git hooks and config, and a small list of paths no option will mount (`~/.ssh`,
+  `~/.gnupg`, `~/.password-store`, the keyrings, the real ledger book).
+- **A memory cap**, which the spec did not have.
+
+## What it does not protect against
+
+- **What the model writes is still built and run by you.** rust-analyzer in your editor runs
+  build scripts and proc macros from the checkout as soon as a file is saved, before you have
+  read a diff. A binary in `target/` that the jail built is a binary the jail could have
+  changed. The jail protects the machine from the commands the model runs, not from code it
+  writes that you then run.
+- **`git diff` does not show everything.** Ignored and untracked files, and `target/`, are not in
+  it. The launcher warns on exit if a new `.git` appeared anywhere in the tree, because a later
+  `git status` in that directory would obey its config and hooks.
+- **With `--net`, the model's commands can send out anything the jail can read**: the repository,
+  and `~/.codex`, which holds Codex's own login.
+- **`--rw` is as wide as you make it.** `--rw ~/.local/bin` would let the jail replace the
+  launcher.
+- The kernel is shared. This is a jail for an assistant that makes mistakes or is misled by
+  something it read, not for hostile code that has a kernel exploit.
+
+## Tests
+
+```sh
+tools/codex-jail/test.sh
+JAIL=~/.local/bin/codex-jail HOST=~/.local/bin/codex-host tools/codex-jail/test.sh   # the installed copies
+```
+
+No model is asked anything: the jail is entered with `--shell`, and Codex's sandbox is driven by
+`codex sandbox`. It makes one throwaway repository under `~/.cache/codex-jail` and removes it.

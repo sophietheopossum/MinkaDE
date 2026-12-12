@@ -1,4 +1,4 @@
-# Tools: the GPU watchdog, the sleep guards, the network watch
+# Tools: the GPU watchdog, the sleep guards, the network watch, the Codex jail
 
 Scoped notes for `tools/`. The root `AGENTS.md` applies here as well, and says how these files
 are organised.
@@ -36,3 +36,10 @@ cargo test -p gpuwatchdog
   `net-watch` (a copy of the one there) runs it from the checkout. When the router stops answering
   over the dongle while Wi-Fi still reaches it, it records a capture and then turns ethernet off and
   on in connman, which has ended every outage so far. It writes to `~/.local/state/minka/net-watch/`.
+- **Codex runs in a jail made by `tools/codex-jail/`** (12/12/2026, its README): `codex-jail`
+  puts Codex in a bubblewrap jail around the repository, with Codex's own sandbox on inside it and
+  approvals off, and `codex-host` runs it on the machine itself, asking. The jail must keep the
+  network (Codex reaches its model over it; the inner sandbox is what takes it from commands), and
+  `test.sh` fails if it does not. What runs is a **copy** in `~/.local/bin`, never a link: the
+  jail can write this checkout. After a change, `tools/codex-jail/test.sh`, then
+  `install -m 755 tools/codex-jail/codex-jail tools/codex-jail/codex-host ~/.local/bin/`.
