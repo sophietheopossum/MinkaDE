@@ -86,8 +86,11 @@ MEMBERS = {
     "MinkaMon": ("Cargo.toml", "src/lib.rs", "assets/coastlines.json",
                  "dist/minkamon", "dist/MinkaMon.desktop"),
     "MinkaMon/sampler-rs": ("Cargo.toml", "src/lib.rs"),
+    # An app tree with notes for coding agents at its top, which are for the
+    # checkout and must stay out of usr/.
     "MinkaShell": ("Cargo.toml", "src/lib.rs", "assets/mac-glass-minimize.svg",
-                   "scripts/app-mute.py", "dist/minkashell"),
+                   "scripts/app-mute.py", "dist/minkashell", "AGENTS.md",
+                   "CLAUDE.md"),
     # A crate with nothing to install: its README must stay out of usr/.
     "MinkaShot": ("Cargo.toml", "src/lib.rs", "README.md"),
     "MinkaSyu": ("Cargo.toml", "src/lib.rs", "README.md",
@@ -452,6 +455,17 @@ class MakeTarball(Checkout):
         self.assertIn("share/minka/MinkaShell", usr, "the path pattern is stale")
         self.assertEqual(sorted(p for p in usr if p.split("/")[:3]
                                 == ["share", "minka", "MinkaShot"]), [])
+
+    def test_agent_notes_stay_out_of_usr(self):
+        """An app tree's AGENTS.md, and the CLAUDE.md that points at it, are
+        notes for whoever works in the checkout: nothing reads them once
+        installed."""
+        with tarfile.open(self.build(VERSION)) as tar:
+            usr = describe_tar(tar, f"{ROOT}/usr")
+        self.assertIn("share/minka/MinkaShell/assets/mac-glass-minimize.svg", usr,
+                      "the path pattern is stale")
+        self.assertEqual(sorted(p for p in usr if os.path.basename(p)
+                                in ("AGENTS.md", "CLAUDE.md")), [])
 
     def test_minkaconf_installs_only_its_desktop_entry(self):
         """Its QML tree was deleted on 5/12/2026 and its Rust reads nothing

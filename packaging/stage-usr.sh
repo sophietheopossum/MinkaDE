@@ -84,7 +84,10 @@ echo ">> app trees"
 # installed below, MinkaConf's desktop entry too), and so is the Rust of the
 # apps that are in minka. Anchored patterns: each tree's own top level only.
 RUST=(--exclude '/*/src' --exclude '/*/sampler-rs' --exclude '/*/Cargo.toml' --exclude '/*/build.rs')
-rsync -a "${EXCLUDES[@]}" "${RUST[@]}" --exclude '/*/dist' \
+# Nor the notes for coding agents at the top of each tree, which are for the
+# checkout.
+NOTES=(--exclude '/*/AGENTS.md' --exclude '/*/CLAUDE.md')
+rsync -a "${EXCLUDES[@]}" "${RUST[@]}" "${NOTES[@]}" --exclude '/*/dist' \
     MinkaShell MinkaMon "$SHARE/"
 install -Dm755 MinkaShell/dist/minkashell "$SHARE/MinkaShell/dist/minkashell"
 # MinkaLedger's window sits elsewhere than beside the shared singletons, so
