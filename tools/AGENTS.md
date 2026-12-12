@@ -45,4 +45,5 @@ cargo test -p gpuwatchdog
   `install -m 755 tools/codex-jail/{codex-jail,codex-host,ra-jail} ~/.local/bin/`.
   `ra-jail` is rust-analyzer in the same jail with no network (`codex-jail --run --offline`),
   for lspmux to start in place of `/usr/sbin/rust-analyzer`: a language server runs build scripts
-  and proc macros on every save, as whoever started it.
+  and proc macros on every save, as whoever started it. The jail shares the machine's loopback,
+  so with `--net` the model's commands reach local services (the README has the lspmux case).

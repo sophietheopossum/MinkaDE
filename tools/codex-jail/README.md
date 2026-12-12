@@ -143,11 +143,22 @@ kache would start a new cache. `target/` is the checkout's own either way.
   the built program, once you start them, run what was written as you. A binary in `target/`
   that the jail built is a binary the jail could have changed. The jails cover what runs before
   you have looked, not what you run after.
+- **The jail shares the machine's network, so what listens on 127.0.0.1 can be reached from
+  it.** Codex needs the network, and bubblewrap alone cannot give the internet without the
+  machine's own loopback. The model's commands have no network by default, so they reach none
+  of it. With `--net` they do, and one of the listeners is lspmux, which starts whatever
+  program a client names: **`--net` is a way out of the jail until lspmux listens on a socket
+  file instead** (`listen` and `connect` in `~/.config/lspmux/config.toml`, a path under
+  `$XDG_RUNTIME_DIR`, which the jail does not have). Other local services stay reachable with
+  `--net`. Closing them all takes a network namespace of the jail's own, which needs `pasta`
+  (the `passt` package): not built yet.
 - **`git diff` does not show everything.** Ignored and untracked files, and `target/`, are not in
   it. The launcher warns on exit if a new `.git` appeared anywhere in the tree, because a later
   `git status` in that directory would obey its config and hooks.
-- **With `--net`, the model's commands can send out anything the jail can read**: the repository,
-  and `~/.codex`, which holds Codex's own login.
+- **With `--net`, the model's commands can also send out anything the jail can read**: the
+  repository, and `~/.codex`, which holds Codex's own login.
+- **With `--kache`, the jail can write the build cache your own builds read.** What it puts
+  there is linked into them later, and no diff shows it.
 - **`--rw` is as wide as you make it.** `--rw ~/.local/bin` would let the jail replace the
   launcher.
 - The kernel is shared. This is a jail for an assistant that makes mistakes or is misled by

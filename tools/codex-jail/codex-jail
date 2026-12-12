@@ -44,7 +44,8 @@ Jail options, before any Codex argument:
   --rw PATH        also mount PATH read-write (a file or a directory)
   --ro PATH        also mount PATH read-only
   --inspect-host   mount /sys, /var/log and the package database read-only
-  --net            let the model's commands use the network
+  --net            let the model's commands use the network (this machine's
+                   local services with it: see the README)
   --kache          share the host's kache build cache (off: no rustc wrapper)
   --no-limit       do not put the jail in a memory-capped systemd scope
   --shell          start a shell in the jail instead of Codex (jail only,
@@ -425,7 +426,9 @@ end
 
 # ── go ───────────────────────────────────────────────────────────────────
 set -l open
-test $net -eq 1; and set -a open "commands have the network"
+# The jail has the machine's own network, loopback included: bubblewrap cannot
+# give the internet without it.
+test $net -eq 1; and set -a open "commands have the network, and what listens on this machine's 127.0.0.1"
 test $inspect -eq 1; and set -a open "/sys, /var/log and the package database are readable"
 test $kache -eq 1; and set -a open "the kache cache is shared"
 for p in $rw_paths
