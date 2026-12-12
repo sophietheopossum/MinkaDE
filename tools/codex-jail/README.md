@@ -109,14 +109,45 @@ Two layers, and each does what the other cannot.
 - writes only in the repository (never its `.git`, `.codex` or `.agents`), `/tmp`, the jail's
   `~/.cache` and anything given with `--rw`;
 - **no network**, unless `--net`;
-- approvals are off: a command the sandbox stops is an error the model sees, not a question.
+- a command that needs more can ask to run outside this sandbox, which is still inside the
+  jail. Codex's reviewer answers, not you (`--ask`: you do; `--no-escalation`: nobody does).
 
-So the model's commands cannot commit, cannot reach the network and cannot leave the repository,
-and Codex itself cannot see your home or your session.
+So the model's commands cannot commit, reach the network only when the reviewer lets them, and
+cannot leave the repository, and Codex itself cannot see your home or your session.
 
 Codex's hooks do not run in the jail (`features.hooks=false`). Hooks set up outside call
 programs in your home, which is not there, and Codex stops at every start to ask whether it
 may trust them.
+
+## When Codex needs more
+
+The jail is a second layer, not a ban. There are three ways through, from light to heavy.
+
+1. **It asks, in the session.** A command that its sandbox stops (one that needs the network,
+   mostly) can ask to run outside it. Codex's own reviewer answers: a second model that weighs
+   the request against a policy on lost work and sent-out secrets, with no prompt for you. What
+   it lets through still runs inside the jail: no home, no keys, no session, no `.git`. `--ask`
+   puts the question to you, and `--no-escalation` to nobody.
+2. **You open the jail wider, and go on.** What the jail itself does not hold, no asking gives.
+   Codex is told which things those are, and to tell you what it needs. Quit, then start again
+   with the option and `-- resume --last`, which reopens the same conversation:
+
+   | it needs | start again with |
+   |---|---|
+   | to commit | `codex-jail --git -- resume --last` |
+   | a file or a directory outside the repository | `--rw PATH`, or `--ro PATH` |
+   | to change `.vscode`, `.claude` and the like | `--rw .vscode` |
+   | the network for every command, without asking | `--net` |
+   | `/sys`, the logs, the package database | `--inspect-host` |
+
+   With `--git`, where every branch was is written beside the copy of uncommitted files first
+   (a `.refs` file), so a branch that was deleted or moved can be put back.
+3. **`codex-host`**, for work on the machine itself: packages, services, your session. No jail,
+   and Codex asks you before each command that needs more than its sandbox.
+
+Not possible in the jail yet: downloading a crate that is not in cargo's home. That is
+read-only in there, so that the jail cannot change what your own builds compile; `cargo fetch`
+outside does it.
 
 ## What the model can still wreck, and how it comes back
 
@@ -161,7 +192,7 @@ kache would start a new cache. `target/` is the checkout's own either way.
   in `target/`. A different `$HOME` in the jail would make every jailed build rebuild the world,
   and every build of yours afterwards rebuild it back.
 - **Codex's sandbox stays on inside, where the spec had full bypass.** It is what makes "no
-  network" possible, and it keeps `.git` read-only.
+  network" possible. A command leaves it only by asking, and Codex's reviewer answers.
 - **More is kept out than the spec asked:** the environment, the daemon another Codex window may
   have running (a jailed Codex that reached it would hand its commands to a process outside the
   jail), git hooks and config, and a small list of paths no option will mount (`~/.ssh`,
@@ -179,12 +210,16 @@ kache would start a new cache. `target/` is the checkout's own either way.
 - **The jail shares the machine's network, so what listens on 127.0.0.1 can be reached from
   it.** Codex needs the network, and bubblewrap alone cannot give the internet without the
   machine's own loopback. The model's commands have no network by default, so they reach none
-  of it. With `--net` they do, and one of the listeners is lspmux, which starts whatever
-  program a client names: **`--net` is a way out of the jail until lspmux listens on a socket
-  file instead** (`listen` and `connect` in `~/.config/lspmux/config.toml`, a path under
-  `$XDG_RUNTIME_DIR`, which the jail does not have). Other local services stay reachable with
-  `--net`. Closing them all takes a network namespace of the jail's own, which needs `pasta`
-  (the `passt` package): not built yet.
+  of it. With `--net`, or when the reviewer lets one out, they do. One of the listeners was
+  lspmux, which starts whatever program a client names: **that is a way out of the jail unless
+  lspmux listens on a socket file** (`listen` and `connect` in `~/.config/lspmux/config.toml`,
+  a path under `$XDG_RUNTIME_DIR`, which the jail does not have; done on this machine on
+  12/12/2026). Other local services stay reachable. Closing them all takes a network namespace
+  of the jail's own, which needs `pasta` (the `passt` package): not built yet.
+- **The reviewer is a judgement, not a wall.** Told to, it let a command send a file of (fake)
+  keys to a web server, since the user had asked for exactly that. So what a command can send
+  out is bounded by what the jail holds, not by the reviewer: the repository, and `~/.codex`
+  with Codex's own login.
 - **Ignored files can be deleted for good.** They are not in git and not in the copy. `target/`
   is rebuilt; a database or a `.env` that `.gitignore` names would be lost.
 - **Notes for agents can be rewritten.** `AGENTS.md`, `CLAUDE.md` and the `HANDOFF` files are

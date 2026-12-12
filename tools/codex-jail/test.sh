@@ -68,9 +68,16 @@ out=$("$JAIL" --net --no-limit --rw "$T/extra" --print 2>&1)
 case $out in *network_access=true*) ok "--net gives commands the network";; *) bad "--net gives commands the network";; esac
 case $out in *MemoryMax=*) bad "--no-limit drops the scope";; *) ok "--no-limit drops the scope";; esac
 case $out in *"writable_roots="*"$T/extra"*) ok "--rw is a writable root for Codex's sandbox too";; *) bad "--rw is a writable root for Codex's sandbox too";; esac
+# What a command does when its sandbox stops it: it asks Codex's reviewer, or you, or nobody.
 out=$("$JAIL" --no-limit --print 2>&1)
+case $out in *'approval_policy="on-request"'*'approvals_reviewer="auto_review"'*) ok "a stopped command can ask, and Codex's reviewer answers";; *) bad "a stopped command can ask, and Codex's reviewer answers";; esac
 case $out in *features.hooks=false*) ok "hooks are off in the jail";; *) bad "hooks are off in the jail";; esac
 case $out in *"$T/repo"*'trust_level="trusted"'*) ok "Codex is not left to ask whether it trusts the folder";; *) bad "Codex is not left to ask whether it trusts the folder";; esac
+case $out in *developer_instructions=*"resume --last"*) ok "the model is told what the jail does not hold, and what to ask you for";; *) bad "the model is told what the jail does not hold, and what to ask you for";; esac
+out=$("$JAIL" --no-limit --ask --print 2>&1)
+case $out in *'approval_policy="on-request"'*'approvals_reviewer="user"'*) ok "--ask: you answer";; *) bad "--ask: you answer";; esac
+out=$("$JAIL" --no-limit --no-escalation --print 2>&1)
+case $out in *approvals_reviewer=*) bad "--no-escalation: nobody answers";; *'approval_policy="never"'*) ok "--no-escalation: nobody answers";; *) bad "--no-escalation: nobody answers";; esac
 
 echo "inside the jail"
 in_jail "the project is there and writable" "hello" 'cat file.txt && touch made-inside && rm made-inside'

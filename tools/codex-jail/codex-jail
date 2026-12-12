@@ -45,12 +45,21 @@ What they can write they can also delete. What is committed comes back from
 tracked) is copied first to ~/.cache/codex-jail/snapshots, out of the jail's
 reach, and what went missing is listed when the jail closes.
 
+A command that needs more than its sandbox gives (the network, mostly) can ask
+for it. Codex's own reviewer answers, not you, and what it lets through still
+runs inside the jail. What the jail itself does not hold, no asking gives: for
+that, quit and start again with an option below and `-- resume --last`, which
+goes on with the same conversation.
+
 Jail options, before any Codex argument:
   --rw PATH        also mount PATH read-write (a file or a directory)
   --ro PATH        also mount PATH read-only
   --inspect-host   mount /sys, /var/log and the package database read-only
-  --net            let the model's commands use the network (this machine's
-                   local services with it: see the README)
+  --net            let the model's commands use the network without asking
+                   (this machine's local services with it: see the README)
+  --ask            ask you, not Codex's reviewer, when a command wants out of
+                   its sandbox
+  --no-escalation  no command leaves its sandbox, whatever it asks
   --git            let the jail write .git, so that Codex can commit
   --kache          share the host's kache build cache (off: no rustc wrapper)
   --no-limit       do not put the jail in a memory-capped systemd scope
@@ -116,6 +125,7 @@ set -l offline 0
 set -l super 0
 set -l quiet 0
 set -l snap 1
+set -l review auto
 set -l git 0
 set -l list 0
 set -l restore 0
@@ -173,6 +183,12 @@ while test $i -le $n
         case --no-snapshot
             set snap 0
             set i (math $i + 1)
+        case --ask
+            set review ask
+            set i (math $i + 1)
+        case --no-escalation
+            set review never
+            set i (math $i + 1)
         case --git
             set git 1
             set i (math $i + 1)
@@ -217,7 +233,7 @@ if test $codex -eq 1
     # What would undo the jail from inside Codex's own arguments.
     for a in $rest
         switch $a
-            case --dangerously-bypass-approvals-and-sandbox --yolo --approve-for-me --dangerously-bypass-hook-trust --remote '--remote=*' --cloud '*danger-full-access*'
+            case --dangerously-bypass-approvals-and-sandbox --yolo --dangerously-bypass-hook-trust --remote '--remote=*' --cloud '*danger-full-access*'
                 die "$a is not for a jailed session (codex-host is the way to work on the host)"
         end
     end
@@ -504,22 +520,40 @@ else if test $run -eq 1
 else
     # Codex's own sandbox, around every command the model runs: writes only
     # in the project (never .git), /tmp and the roots below, and no network
-    # unless --net. Approvals off: a command the sandbox stops is an error
-    # the model sees, not a question for you.
+    # unless --net.
     set -l roots \"$home/.cache\"
     for p in $rw_paths
         set -a roots \"$p\"
     end
     set -l netflag false
     test $net -eq 1; and set netflag true
+    # A command that needs more can ask to run outside that sandbox, which is
+    # still inside the jail. Codex's reviewer answers (a second model, with a
+    # policy against lost work and sent-out secrets), or you with --ask, or
+    # nobody with --no-escalation: then a stopped command is just an error.
+    set -l mode -c 'approval_policy="on-request"' -c 'approvals_reviewer="auto_review"'
+    set -l asking "When a command truly needs the network, request escalated permissions and say why: Codex's reviewer answers, not the user."
+    switch $review
+        case ask
+            set mode -c 'approval_policy="on-request"' -c 'approvals_reviewer="user"'
+            set asking "When a command truly needs the network, request escalated permissions and say why: the user answers."
+        case never
+            set mode -c 'approval_policy="never"'
+            set asking "No command can leave the sandbox in this session. If one truly needs the network, say so: the user can reopen with codex-jail --net -- resume --last."
+    end
+    set -l commits "any .git directory (you cannot commit: the user does, or reopens with --git)"
+    test $git -eq 1; and set commits "git hooks and git config (you may commit when asked to)"
+    # For the model, so that a wall reads as a wall and not as a puzzle. It is
+    # no part of the jail: nothing here depends on its being heeded.
+    set -l note "You are running inside codex-jail, a jail around this repository that the user started on purpose. Your commands run in a sandbox with no network. $asking No request gives what the jail does not hold: files outside the repository, the user's home and session, $commits, editor and agent settings (.vscode, .claude and the like), and crates that are not already downloaded. If the task truly needs one of these, do not look for a way around it: finish what you can, then tell the user exactly what is needed. They can reopen this conversation with more open, for example codex-jail --rw PATH -- resume --last (also --ro PATH, --git, --inspect-host), or use codex-host for work on the machine itself. Files that are untracked or not committed belong to the user or to another agent: do not delete or overwrite them unless asked."
     # Hooks are off: yours call programs in your home, which is not here, and
     # Codex would stop at every start to ask whether to trust them.
     set inner codex --no-daemon \
-        -c 'sandbox_mode="workspace-write"' \
-        -c 'approval_policy="never"' \
+        -c 'sandbox_mode="workspace-write"' $mode \
         -c "sandbox_workspace_write.network_access=$netflag" \
         -c "sandbox_workspace_write.writable_roots=["(string join , $roots)"]" \
-        -c features.hooks=false
+        -c features.hooks=false \
+        -c "developer_instructions=\"$note\""
     # You started the jail here: Codex need not ask whether to trust the
     # folder, and could not record the answer in a config it cannot write.
     # (The whole table in one value: Codex splits the key of a -c at every
@@ -640,6 +674,16 @@ if test $quiet -eq 0
     else
         echo "  nothing else is open: no network for commands, no home, no session" >&2
     end
+    if test $codex -eq 1
+        switch $review
+            case auto
+                echo "  asking: a command that needs more than its sandbox asks Codex's reviewer, and stays in the jail" >&2
+            case ask
+                echo "  asking: a command that needs more than its sandbox asks you, and stays in the jail" >&2
+            case never
+                echo "  asking: off, no command leaves its sandbox" >&2
+        end
+    end
     test $git -eq 1; and echo "  open: .git, so that Codex can commit (hooks and config stay shut)" >&2
     if test $kept_n -gt 0
         echo "  kept: the $kept_n files that are not committed, as they are now (--restore PATH)" >&2
@@ -716,4 +760,7 @@ end
 echo "$prog: the jail is closed. Before trusting what it left, on the host:" >&2
 echo "    git -C $repo status" >&2
 echo "    git -C $repo diff" >&2
+if test $codex -eq 1
+    echo "$prog: to go on with the same conversation and more open: codex-jail OPTION -- resume --last" >&2
+end
 exit $code

@@ -49,5 +49,9 @@ cargo test -p gpuwatchdog
   so with `--net` the model's commands reach local services (the README has the lspmux case).
   The jail is built for a model that does not heed warnings: nothing in it may depend on the
   model being told. Before it opens, what is not committed is copied to
-  `~/.cache/codex-jail/snapshots/` (`codex-jail --restore PATH`); nested clones' `.git` and the
-  editors' and agents' settings (`.vscode`, `.claude` and the like) are read-only inside.
+  `~/.cache/codex-jail/snapshots/` (`codex-jail --restore PATH`); every `.git` (unless `--git`),
+  the editors' and agents' settings (`.vscode`, `.claude` and the like) and Codex's own
+  settings, hooks and plugins are read-only inside. It is a second layer, not a ban: a command
+  its sandbox stops can ask Codex's reviewer to run outside it (still in the jail), and what
+  the jail does not hold is opened by starting again with an option and `-- resume --last`.
+  Test the interactive screen as well as `codex exec`: only the screen stops to ask about hooks.
