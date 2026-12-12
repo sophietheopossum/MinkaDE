@@ -1,0 +1,73 @@
+#!/usr/bin/fish
+# codex-host: Codex on the machine itself, with no jail, asking before it acts.
+#
+# For the rare job that codex-jail cannot hold, even with --rw: systemctl,
+# packages, edits across the host. Codex's own sandbox stays on (writes only
+# in the directory you start it in, no network for commands), and anything
+# past that is asked for, one command at a time. Nothing here is approved
+# for you.
+#
+#   codex-host [CODEX ARGUMENTS]
+
+set -g prog codex-host
+
+function die
+    echo "$prog: $argv" >&2
+    exit 2
+end
+
+switch "$argv[1]"
+    case -h --help
+        echo "usage: codex-host [CODEX ARGUMENTS]
+
+Runs Codex directly on this machine: no jail. Its own sandbox is on and it
+asks before any command that writes outside the directory you are in, uses
+the network or needs more than the sandbox gives. Approvals cannot be turned
+off from here. For everyday work in a repository, use codex-jail."
+        exit 0
+end
+
+command -q codex; or die "codex is not installed"
+
+# What would take the asking away.
+for a in $argv
+    switch $a
+        case --dangerously-bypass-approvals-and-sandbox --yolo --approve-for-me --full-auto '*danger-full-access*' '*approval_policy*'
+            die "$a is refused here: on the host, Codex asks. For hands-off work, codex-jail."
+    end
+end
+set -l n (count $argv)
+for i in (seq $n)
+    switch $argv[$i]
+        case -a --ask-for-approval
+            die "$argv[$i] is refused here: on the host, Codex asks"
+        case '--ask-for-approval=*' '-a=*'
+            die "$argv[$i] is refused here: on the host, Codex asks"
+    end
+end
+
+if isatty stderr
+    set_color --bold --background red white >&2
+    echo "                                                                " >&2
+    echo "  HOST SESSION: this Codex is NOT jailed.                       " >&2
+    echo "  It can read your whole home. Read each command before you     " >&2
+    echo "  approve it: an approved command runs as you, on this machine. " >&2
+    echo "                                                                " >&2
+    set_color normal >&2
+else
+    echo "HOST SESSION: this Codex is NOT jailed. Read each command before you approve it." >&2
+end
+echo "  directory: "(pwd) >&2
+echo >&2
+
+# The server shared with other Codex windows is left out, so that what is
+# approved in this terminal is all that this session runs.
+codex --no-daemon \
+    -c 'sandbox_mode="workspace-write"' \
+    -c 'approval_policy="on-request"' \
+    -c 'sandbox_workspace_write.network_access=false' \
+    $argv
+set -l code $status
+echo >&2
+echo "$prog: the host session has ended." >&2
+exit $code
