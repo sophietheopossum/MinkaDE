@@ -22,19 +22,18 @@
 #                                   session config starts MinkaShot's daemon
 #                                   through it, the shell's and MinkaMon's
 #                                   launchers installed here exec it, and
-#                                   MinkaConf's desktop entry runs it with
-#                                   --once, which only logs)
+#                                   MinkaConf's and MinkaLedger's desktop
+#                                   entries run it with --once, which only
+#                                   logs)
 #   /usr/share/minka/shojiwm        the compositor's shaders and icons, read
 #                                   once the checkout it was built from is gone
 #   /usr/share/minka/<App>          the shell's and MinkaMon's assets (and the
-#                                   shell's scripts and launcher), and the one
-#                                   QML tree still installed, MinkaLedger's
-#                                   window, which has its own copies of
-#                                   Proustite and MinkaLink. The two were
-#                                   installed beside it as well, for
-#                                   MinkaConf's QML tree, which reached
-#                                   ../Proustite, until that tree was deleted
-#                                   (5/12/2026)
+#                                   shell's scripts and launcher). No QML is
+#                                   installed: the last tree, MinkaLedger's
+#                                   window with its own copies of Proustite
+#                                   and MinkaLink, left on 12/12/2026, when
+#                                   the start menu's entry went over to the
+#                                   Rust window
 #   the portal backend's D-Bus, portal and systemd files, MinkaSyu's units,
 #   MinkaThermal's unit, and the apps' desktop entries.
 set -euo pipefail
@@ -78,10 +77,11 @@ install -d "$SHARE/shojiwm"
 
 echo ">> app trees"
 # The shell's and MinkaMon's trees now hold only what the Rust apps read at
-# run time (assets/, the shell's scripts/). MinkaShot and MinkaConf have no
-# tree: their Rust reads nothing from here, and MinkaConf's QML tree was
-# deleted on 5/12/2026. dist/ is left out (what is needed from it is
-# installed below, MinkaConf's desktop entry too), and so is the Rust of the
+# run time (assets/, the shell's scripts/). MinkaShot, MinkaConf and
+# MinkaLedger have no tree: their Rust reads nothing from here. MinkaConf's
+# QML tree was deleted on 5/12/2026, and MinkaLedger's (ui/) has not been
+# installed since 12/12/2026. dist/ is left out (what is needed from it is
+# installed below, the two's desktop entries too), and so is the Rust of the
 # apps that are in minka. Anchored patterns: each tree's own top level only.
 RUST=(--exclude '/*/src' --exclude '/*/sampler-rs' --exclude '/*/Cargo.toml' --exclude '/*/build.rs')
 # Nor the notes for coding agents at the top of each tree, which are for the
@@ -90,14 +90,6 @@ NOTES=(--exclude '/*/AGENTS.md' --exclude '/*/CLAUDE.md')
 rsync -a "${EXCLUDES[@]}" "${RUST[@]}" "${NOTES[@]}" --exclude '/*/dist' \
     MinkaShell MinkaMon "$SHARE/"
 install -Dm755 MinkaShell/dist/minkashell "$SHARE/MinkaShell/dist/minkashell"
-# MinkaLedger's window sits elsewhere than beside the shared singletons, so
-# -L copies what its Proustite/MinkaLink links point at.
-cp -rL MinkaLedger/ui "$SHARE/MinkaLedger"
-find "$SHARE/MinkaLedger" -name .git -delete
-# Its Proustite copy came with the crate that minka builds from it.
-rm -rf "$SHARE/MinkaLedger/Proustite/"{Cargo.toml,build.rs,src}
-find "$SHARE/MinkaLedger" -type d -exec chmod 755 {} +
-find "$SHARE/MinkaLedger" -type f -exec chmod 644 {} +
 
 echo ">> desktop entries, units, portal"
 APPS="$USR/share/applications"

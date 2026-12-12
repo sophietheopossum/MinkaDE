@@ -56,7 +56,7 @@ ROOT = f"minkade-{VERSION}"
 # The names the stand-in minka answers to, as the real one's apps! list has them.
 NAMES = ("shoji_wm", "xdg-desktop-portal-shojiwm", "xwayland-satellite", "MinkaFX",
          "minkashell", "minkashot", "minkamon", "minkamon-sampler", "minka-syu", "minka-syu-gui",
-         "minka-thermal", "minka-ledger", "minkaconf", "bartizan-lsp")
+         "minka-thermal", "minka-ledger", "minkaledger", "minkaconf", "bartizan-lsp")
 
 
 def minka_script(names=NAMES, fallback=True):
@@ -81,6 +81,8 @@ MEMBERS = {
     "MinkaConf": ("Cargo.toml", "src/lib.rs", "README.md", "dist/MinkaConf.desktop"),
     "MinkaFX": ("Cargo.toml", "src/lib.rs"),
     "MinkaIPC": ("Cargo.toml", "src/lib.rs"),
+    # Its QML window (ui/) is in the checkout until it is deleted, and must
+    # stay out of usr/: the desktop entry is all that is installed from here.
     "MinkaLedger": ("Cargo.toml", "src/lib.rs", "src/main.rs", "ui/shell.qml",
                     "dist/MinkaLedger.desktop"),
     "MinkaMon": ("Cargo.toml", "src/lib.rs", "assets/coastlines.json",
@@ -191,20 +193,13 @@ CONTENTS = {
     "target/release/minka": minka_script(),
     "Cargo.toml": CARGO_TOML,
 }
-# The one QML app left reaches the shared singletons through these, as in the
-# real tree.
+# MinkaLedger's QML window, the last QML there is, reaches the shared
+# singletons through these, as in the real tree. Tarballs up to 0.99.4
+# installed it, as /usr/share/minka/MinkaLedger with a copy of each.
 CHECKOUT_LINKS = {
     "MinkaLedger/ui/Proustite": "../../Proustite",
     "MinkaLedger/ui/MinkaLink": "../../MinkaLink",
 }
-# Where each QML tree is installed, from where in the checkout.
-QML_APPS = {
-    "usr/share/minka/MinkaLedger": "MinkaLedger/ui",
-}
-# Each installed singleton link, as installed/<link>.
-APP_LINKS = tuple(f"{installed}/{link.removeprefix(source + '/')}"
-                  for installed, source in QML_APPS.items()
-                  for link in CHECKOUT_LINKS if os.path.dirname(link) == source)
 
 # The tarball under ROOT, but for usr/: every file in it, and the checkout
 # file it must be a copy of. Nothing else may be in it.
@@ -438,14 +433,28 @@ class MakeTarball(Checkout):
                 else:
                     self.assertEqual(usr[f"bin/{name}"], ("link", "minka"))
 
-    def test_shared_singletons_resolve_from_every_app(self):
-        out = os.path.join(self.tmp, "unpacked")
+    def test_no_qml_is_installed(self):
+        """MinkaLedger's QML window, with the Proustite and MinkaLink it
+        links to, is still in the checkout, and the start menu's entry
+        starts the Rust window: none of the three goes to /usr."""
+        for path in ("MinkaLedger/ui/shell.qml", "MinkaLedger/ui/Proustite/qmldir",
+                     "MinkaLedger/ui/MinkaLink/ShojiClient.qml"):
+            self.assertTrue(os.path.isfile(os.path.join(self.repo, path)),
+                            f"the stand-in checkout has no {path}: nothing is tested")
         with tarfile.open(self.build(VERSION)) as tar:
-            tar.extractall(out, filter="data")
-        self.assertEqual(len(APP_LINKS), len(CHECKOUT_LINKS))
-        for link in APP_LINKS:
-            with self.subTest(link=link):
-                self.assertTrue(os.path.isfile(os.path.join(out, ROOT, link, "qmldir")))
+            usr = describe_tar(tar, f"{ROOT}/usr")
+        self.assertIn("share/minka/MinkaShell", usr, "the path pattern is stale")
+        self.assertEqual(sorted(p for p in usr if p.endswith(".qml")
+                                or os.path.basename(p) == "qmldir"), [])
+        for name in ("MinkaLedger", "Proustite", "MinkaLink"):
+            with self.subTest(name=name):
+                self.assertEqual(sorted(p for p in usr if p.split("/")[:3]
+                                        == ["share", "minka", name]), [])
+        # Every stand-in file names its own path, so these would be the two's
+        # files, wherever they landed.
+        self.assertEqual(sorted(path for path, found in usr.items() if found[0] == "file"
+                                and found[1].startswith((b"fixture: Proustite/",
+                                                         b"fixture: MinkaLink/"))), [])
 
     def test_minkashot_installs_no_tree(self):
         """Its Rust reads nothing from /usr/share/minka, so its directory,
@@ -484,19 +493,18 @@ class MakeTarball(Checkout):
         self.assertEqual(usr["share/applications/MinkaConf.desktop"],
                          ("file", self.checkout_bytes("MinkaConf/dist/MinkaConf.desktop"), 0o644))
 
-    def test_the_shared_singletons_are_only_in_minkaledgers_tree(self):
-        """Proustite and MinkaLink are installed where the one QML tree left
-        reads them: as MinkaLedger's own copies. Beside the trees, where
-        MinkaConf's QML reached them until it was deleted (5/12/2026), there
-        is neither."""
+    def test_minkaledger_installs_only_its_desktop_entry(self):
+        """Its Rust window reads nothing from /usr/share/minka and its QML
+        tree is installed no more (12/12/2026), so the start menu's entry is
+        all that is installed from its directory."""
         with tarfile.open(self.build(VERSION)) as tar:
             usr = describe_tar(tar, f"{ROOT}/usr")
-        for name in ("Proustite", "MinkaLink"):
-            with self.subTest(name=name):
-                self.assertIn(f"share/minka/MinkaLedger/{name}/qmldir", usr,
-                              "the path pattern is stale")
-                self.assertEqual(sorted(p for p in usr if p.split("/")[:3]
-                                        == ["share", "minka", name]), [])
+        self.assertEqual(sorted(path for path, found in usr.items() if found[0] == "file"
+                                and found[1].startswith(b"fixture: MinkaLedger/")),
+                         ["share/applications/MinkaLedger.desktop"])
+        self.assertEqual(usr["share/applications/MinkaLedger.desktop"],
+                         ("file", self.checkout_bytes("MinkaLedger/dist/MinkaLedger.desktop"),
+                          0o644))
 
     def test_no_tree_installs_the_crate_beside_it(self):
         """A tree under /usr/share/minka comes without the crate that sits in
