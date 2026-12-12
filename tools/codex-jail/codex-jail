@@ -15,7 +15,9 @@
 #   codex-jail --run [JAIL OPTIONS] [--] COMMAND [ARGUMENTS]
 #
 # --run puts another program in the same jail, without Codex and without
-# Codex's own state.
+# Codex's own state: ra-jail, beside this file, is rust-analyzer started so,
+# because a language server builds and runs what the model wrote the moment
+# it is saved.
 #
 # Run `codex-jail --help` for the options. Install a COPY of this file in
 # ~/.local/bin, never a link into a checkout: the jail can write the
@@ -338,8 +340,8 @@ if test $kache -eq 1
 end
 
 # ── the environment: none of yours but what a terminal program needs ─────
-# A service has no TERM at all, and a variable that is not set would be no
-# argument, not an empty one.
+# A service has no TERM at all (lspmux starts ra-jail so), and a variable
+# that is not set would be no argument, not an empty one.
 set -l term dumb
 if set -q TERM; and test -n "$TERM"
     set term xterm-256color

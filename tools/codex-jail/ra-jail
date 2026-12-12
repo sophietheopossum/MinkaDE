@@ -1,0 +1,26 @@
+#!/bin/sh
+# ra-jail: rust-analyzer in the jail Codex runs in.
+#
+# rust-analyzer builds and runs what is in the project the moment a file is
+# saved: build scripts, proc macros, `cargo check`. Started as usual it does
+# that as you, with your home and your session, before you have read a line
+# of what an agent wrote. Started through this, it does it in codex-jail's
+# jail: the repository and cargo's home (read-only) and nothing else, and no
+# network at all.
+#
+# It is for lspmux, which starts the server in the workspace's directory.
+# In ~/.local/bin/rust-analyzer (the shim), name it as the server:
+#
+#     exec /usr/sbin/lspmux client --server-path /home/YOU/.local/bin/ra-jail "$@"
+#
+# Then "rust-analyzer: Restart Server" in the editor. The README beside this
+# file's source says what changes: a crate that is not in cargo's home yet
+# has to be fetched once outside (`cargo fetch`), since nothing is downloaded
+# in here.
+#
+# Install a COPY beside a copy of codex-jail, never a link into a checkout.
+here=$(dirname "$(readlink -f "$0")")
+case "${1:-}" in
+    --version | -V | --help | -h) exec /usr/bin/rust-analyzer "$@" ;;
+esac
+exec "$here/codex-jail" --run --offline --superproject --quiet --no-limit -- /usr/bin/rust-analyzer "$@"

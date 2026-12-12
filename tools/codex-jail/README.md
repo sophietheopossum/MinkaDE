@@ -1,9 +1,13 @@
-# codex-jail and codex-host
+# codex-jail, ra-jail and codex-host
 
-Two launchers for the Codex CLI, written on 12/12/2026 for codex-cli 0.174.0 and bubblewrap 0.13.
+Launchers for the Codex CLI, and for rust-analyzer beside it, written on 12/12/2026 for
+codex-cli 0.174.0 and bubblewrap 0.13.
 
 - **`codex-jail`** runs Codex with no approval prompts, inside a jail around the git repository
   you are in. It is the everyday one.
+- **`ra-jail`** runs rust-analyzer in the same jail, with no network. A language server builds
+  and runs what is in the project the moment a file is saved, so without this the jail around
+  Codex ends at the first save.
 - **`codex-host`** runs Codex on the machine itself, with no jail, and Codex asks before each
   command that needs more than its own sandbox gives. It is for the rare job the jail cannot hold:
   `systemctl`, packages, edits across the host.
@@ -11,7 +15,7 @@ Two launchers for the Codex CLI, written on 12/12/2026 for codex-cli 0.174.0 and
 ## Install
 
 ```sh
-install -m 755 tools/codex-jail/codex-jail tools/codex-jail/codex-host ~/.local/bin/
+install -m 755 tools/codex-jail/codex-jail tools/codex-jail/codex-host tools/codex-jail/ra-jail ~/.local/bin/
 ```
 
 Install **copies, never links**. The jail can write this checkout, so a link would let whatever
@@ -33,6 +37,48 @@ codex-jail --run --offline -- cargo test -p minka-save   # another program in th
 ```
 
 Jail options come first. The first argument that is not one, or `--`, starts Codex's own.
+
+## rust-analyzer in the jail
+
+rust-analyzer runs `cargo check` on every save, and with it every build script and proc macro in
+the workspace. Started the usual way it does that as you: with your home, your session's D-Bus
+and your SSH agent in reach, before you have read a line of what an agent wrote. That is true of
+any agent that edits the checkout, jailed or not.
+
+`ra-jail` is `codex-jail --run --offline --superproject --quiet -- rust-analyzer`: the same
+jail, without Codex and its login, with no network at all, around the outermost repository (a
+crate in a submodule is built from the workspace above it). What rust-analyzer runs can write
+the repository and its `target/`, read cargo's home, and reach nothing else.
+
+It is for a rust-analyzer started by lspmux, which starts the server in the workspace's
+directory. To switch over, name it as the server in the shim (`~/.local/bin/rust-analyzer`):
+
+```sh
+exec /usr/sbin/lspmux client --server-path /home/YOU/.local/bin/ra-jail "$@"
+```
+
+and restart the server from the editor ("rust-analyzer: Restart Server"). To go back, name
+`/usr/sbin/rust-analyzer` again.
+
+The shim is the way in for every editor and every project on the machine, so the switch jails
+rust-analyzer everywhere, not only where Codex has been. It cannot follow Codex alone: what it
+guards against is in the files, and they are still there when Codex has gone. It covers as well
+what any other agent writes, and a repository you have only cloned and opened.
+
+What changes for you:
+
+- **A crate that is not in cargo's home yet is not downloaded.** Cargo's home is read-only in the
+  jail and there is no network, so after a new dependency rust-analyzer says which crate is
+  missing until `cargo fetch` (or any build) has run once outside and the workspace is reloaded.
+- **A workspace that is not a git repository gets no server**: the jail is drawn around a
+  repository. `/usr/sbin/rust-analyzer` still runs unjailed when started by hand.
+- kache is not used inside, so a check after `cargo clean` is not served from the cache. A cache
+  that the jail could write and your own builds read would be a way out of it.
+
+Nothing else should. The server, its checks and its proc-macro expansion work as before, and
+its checks and your own builds outside still reuse each other's work in `target/`: cargo's home
+is at its real path in the jail, and neither the wrapper nor the emptied environment is part of
+what cargo compares.
 
 ## What is inside
 
@@ -91,11 +137,12 @@ kache would start a new cache. `target/` is the checkout's own either way.
 
 ## What it does not protect against
 
-- **What the model writes is still built and run by you.** rust-analyzer in your editor runs
-  build scripts and proc macros from the checkout as soon as a file is saved, before you have
-  read a diff. A binary in `target/` that the jail built is a binary the jail could have
-  changed. The jail protects the machine from the commands the model runs, not from code it
-  writes that you then run.
+- **What the model writes is still built and run by you.** Unless rust-analyzer is started
+  through `ra-jail`, it runs build scripts and proc macros from the checkout as soon as a file
+  is saved, before you have read a diff. And with it or without, `cargo build`, a test run or
+  the built program, once you start them, run what was written as you. A binary in `target/`
+  that the jail built is a binary the jail could have changed. The jails cover what runs before
+  you have looked, not what you run after.
 - **`git diff` does not show everything.** Ignored and untracked files, and `target/`, are not in
   it. The launcher warns on exit if a new `.git` appeared anywhere in the tree, because a later
   `git status` in that directory would obey its config and hooks.
@@ -110,8 +157,12 @@ kache would start a new cache. `target/` is the checkout's own either way.
 
 ```sh
 tools/codex-jail/test.sh
-JAIL=~/.local/bin/codex-jail HOST=~/.local/bin/codex-host tools/codex-jail/test.sh   # the installed copies
+JAIL=~/.local/bin/codex-jail RA=~/.local/bin/ra-jail HOST=~/.local/bin/codex-host tools/codex-jail/test.sh   # the installed copies
 ```
 
 No model is asked anything: the jail is entered with `--shell`, and Codex's sandbox is driven by
 `codex sandbox`. It makes one throwaway repository under `~/.cache/codex-jail` and removes it.
+For `ra-jail` it builds a two-crate workspace whose build script and proc macro look for ways
+out (your home, a file outside the project, a loopback listener, the internet, the session),
+loads it with rust-analyzer in the jail and reads what they reached, then speaks LSP to a live
+jailed server.

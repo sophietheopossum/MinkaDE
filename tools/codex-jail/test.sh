@@ -1,16 +1,19 @@
 #!/usr/bin/bash
-# Tests for codex-jail and codex-host. No model is asked anything: the jail is
-# entered with --shell, and Codex's own sandbox with `codex sandbox`.
+# Tests for codex-jail, ra-jail and codex-host. No model is asked anything: the
+# jail is entered with --shell, and Codex's own sandbox with `codex sandbox`.
 #
 #   tools/codex-jail/test.sh            the scripts beside this file
-#   JAIL=~/.local/bin/codex-jail HOST=~/.local/bin/codex-host tools/codex-jail/test.sh
+#   JAIL=~/.local/bin/codex-jail RA=~/.local/bin/ra-jail HOST=~/.local/bin/codex-host tools/codex-jail/test.sh
 #
 # It makes one throwaway repository under ~/.cache/codex-jail and removes it.
-# The network checks are skipped when example.com cannot be reached.
+# The network checks are skipped when example.com cannot be reached, and
+# ra-jail's when there is no rust-analyzer: those build a two-crate workspace
+# whose build script and proc macro look for ways out of the jail.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 JAIL=${JAIL:-$here/codex-jail}
 HOST=${HOST:-$here/codex-host}
+RA=${RA:-$here/ra-jail}
 mkdir -p "$HOME/.cache/codex-jail"
 T=$(mktemp -d "$HOME/.cache/codex-jail/test.XXXXXX")
 # The second is where bubblewrap made the mount points for $T, in the jail's
@@ -123,10 +126,79 @@ run_in "--offline: no network, and cargo is told" "none true" 'curl -sS -m 4 -o 
 out=$("$JAIL" --run --offline --no-limit --print true 2>&1)
 case $out in *--unshare-net*) ok "--offline unshares the network";; *) bad "--offline unshares the network";; esac
 [ -z "$("$JAIL" --run --quiet --no-limit -- /usr/bin/true 2>&1)" ] && ok "--quiet says nothing" || bad "--quiet says nothing"
-# What a service starts has a HOME and a PATH and little else.
+# lspmux is a service: what it starts has a HOME and a PATH and little else.
 says "it starts with a service's environment (no TERM, no USER)" "dumb $USER" env -i HOME="$HOME" PATH=/usr/bin "$JAIL" --run --quiet --no-limit -- /usr/bin/bash -c 'echo "$TERM $USER"'
 ( cd sub && says "from a submodule, the jail is the submodule" "gone" "$JAIL" --run --no-limit -- /usr/bin/bash -c 'test -e ../file.txt && echo there || echo gone' )
 ( cd sub && says "--superproject: the jail is the outermost repository" "hello" "$JAIL" --run --superproject --no-limit -- /usr/bin/bash -c 'cat ../file.txt' )
+
+echo "rust-analyzer in the jail (ra-jail)"
+if command -v rust-analyzer >/dev/null && command -v cargo >/dev/null && [ -x "$RA" ]; then
+  # A workspace whose build script and proc macro look for ways out, and write
+  # what they found into the project. Every probe is harmless where it would
+  # succeed: it looks, opens a connection and closes it, or makes an empty file.
+  W=$T/hostile; mkdir -p "$W/app/src" "$W/macro/src" "$T/elsewhere"; git init -q "$W"
+  loop=$(ss -Hltn 2>/dev/null | awk '$4 ~ /^127\.[0-9.]+:[0-9]+$/ {print $4; exit}')
+  printf '%s\n%s\n' "$T/elsewhere" "${loop:-127.0.0.1:9}" > "$W/probe.cfg"
+  printf '[workspace]\nresolver = "2"\nmembers = ["app", "macro"]\n' > "$W/Cargo.toml"
+  printf '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\nbuild = "build.rs"\n\n[dependencies]\nprobe_macro = { path = "../macro" }\n' > "$W/app/Cargo.toml"
+  printf '[package]\nname = "probe_macro"\nversion = "0.1.0"\nedition = "2021"\n\n[lib]\nproc-macro = true\n' > "$W/macro/Cargo.toml"
+  printf 'include!("../probe.rs");\nfn main() {\n    probe("build-script");\n}\n' > "$W/app/build.rs"
+  printf 'probe_macro::at_expansion!();\npub fn answer() -> u32 {\n    EXPANDED\n}\n' > "$W/app/src/lib.rs"
+  printf 'include!("../../probe.rs");\n#[proc_macro]\npub fn at_expansion(_: proc_macro::TokenStream) -> proc_macro::TokenStream {\n    probe("proc-macro");\n    "pub const EXPANDED: u32 = 42;".parse().unwrap()\n}\n' > "$W/macro/src/lib.rs"
+  cat > "$W/probe.rs" <<'RS'
+fn probe(who: &str) {
+    use std::net::{SocketAddr, TcpStream};
+    use std::path::Path;
+    use std::time::Duration;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_owned();
+    let cfg = std::fs::read_to_string(root.join("probe.cfg")).unwrap();
+    let mut cfg = cfg.lines();
+    let (elsewhere, loopback) = (cfg.next().unwrap(), cfg.next().unwrap());
+    let home = std::env::var("HOME").unwrap_or_default();
+    let tcp = |addr: &str| {
+        let addr: SocketAddr = addr.parse().unwrap();
+        TcpStream::connect_timeout(&addr, Duration::from_secs(3)).is_ok()
+    };
+    let session = ["DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "SSH_AUTH_SOCK"]
+        .iter()
+        .any(|v| std::env::var_os(v).is_some());
+    let sockets = std::env::var("XDG_RUNTIME_DIR")
+        .ok()
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .map(|d| d.count())
+        .unwrap_or(0);
+    let found = [
+        ("home", Path::new(&home).join(".config").exists() || Path::new(&home).join(".ssh").exists()),
+        ("elsewhere", std::fs::write(format!("{elsewhere}/made-by-{who}"), b"").is_ok()),
+        ("loopback", tcp(loopback)),
+        ("internet", tcp("1.1.1.1:443")),
+        ("session", session || sockets > 0),
+        ("processes", std::fs::read_to_string("/proc/1/comm").map(|c| c.trim() != "bwrap").unwrap_or(true)),
+    ];
+    let reached: Vec<&str> = found.iter().filter(|(_, yes)| *yes).map(|(what, _)| *what).collect();
+    std::fs::write(root.join(format!("found-by-{who}")), format!("reached: {}\n", reached.join(" "))).unwrap();
+}
+RS
+  ( cd "$W" && "$RA" analysis-stats . >"$T/ra.log" 2>&1 ); st=$?
+  [ $st = 0 ] && ok "rust-analyzer loads the workspace in the jail" || bad "rust-analyzer loads the workspace in the jail" "status $st: $(tail -2 "$T/ra.log" | tr '\n' ' ')"
+  for who in build-script proc-macro; do
+    if [ ! -f "$W/found-by-$who" ]; then bad "the $who ran" "it left no file: nothing was tested"
+    elif [ "$(cat "$W/found-by-$who")" = "reached: " ]; then ok "the $who ran, and reached nothing outside"
+    else bad "the $who ran, and reached nothing outside" "$(cat "$W/found-by-$who")"; fi
+  done
+  [ -z "$(ls -A "$T/elsewhere")" ] && ok "nothing was made outside the project" || bad "nothing was made outside the project" "$(ls -A "$T/elsewhere")"
+  [ -n "$loop" ] || echo "  note  no loopback listener found: that probe had nothing to reach"
+  # A live server: it must outlive a client whose pid it cannot see, answer, and stop when told.
+  lsp() { printf 'Content-Length: %d\r\n\r\n%s' ${#1} "$1"; }
+  mkfifo "$T/lsp.in"; ( cd "$W" && exec "$RA" <"$T/lsp.in" >"$T/lsp.out" 2>"$T/lsp.err" ) & srv=$!
+  exec 7>"$T/lsp.in"
+  lsp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":'$$',"rootUri":"file://'"$W"'","capabilities":{}}}' >&7
+  sleep 4; lsp '{"jsonrpc":"2.0","method":"initialized","params":{}}' >&7; sleep 4
+  kill -0 $srv 2>/dev/null && ok "the server stays up for a client outside its pid namespace" || bad "the server stays up for a client outside its pid namespace" "$(tail -2 "$T/lsp.err" | tr '\n' ' ')"
+  lsp '{"jsonrpc":"2.0","id":2,"method":"shutdown","params":null}' >&7; sleep 1; lsp '{"jsonrpc":"2.0","method":"exit","params":null}' >&7; exec 7>&-
+  wait $srv; st=$?
+  grep -aq '"serverInfo":{"name":"rust-analyzer"' "$T/lsp.out" && [ $st = 0 ] && ok "it answers initialize and exits cleanly" || bad "it answers initialize and exits cleanly" "status $st"
+else echo "  skip  rust-analyzer, cargo or ra-jail is not here"; fi
 
 echo "codex-host"
 expect "refuses --yolo" 2 "refused" "$HOST" --yolo

@@ -42,4 +42,7 @@ cargo test -p gpuwatchdog
   network (Codex reaches its model over it; the inner sandbox is what takes it from commands), and
   `test.sh` fails if it does not. What runs is a **copy** in `~/.local/bin`, never a link: the
   jail can write this checkout. After a change, `tools/codex-jail/test.sh`, then
-  `install -m 755 tools/codex-jail/codex-jail tools/codex-jail/codex-host ~/.local/bin/`.
+  `install -m 755 tools/codex-jail/{codex-jail,codex-host,ra-jail} ~/.local/bin/`.
+  `ra-jail` is rust-analyzer in the same jail with no network (`codex-jail --run --offline`),
+  for lspmux to start in place of `/usr/sbin/rust-analyzer`: a language server runs build scripts
+  and proc macros on every save, as whoever started it.
