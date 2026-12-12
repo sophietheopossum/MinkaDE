@@ -90,6 +90,7 @@ Two layers, and each does what the other cannot.
 |---|---|
 | the repository | read-write, at its real path |
 | `.git/hooks`, `.git/config`, each submodule's, and each submodule's `.git` file | read-only |
+| the whole `.git` of a clone nested in the tree | read-only |
 | `/usr`, `/etc` | read-only |
 | `~/.codex` | read-write: Codex's login, sessions and settings |
 | `~/.cargo` | read-only, at its real path, so cargo's records in `target/` match your own builds |

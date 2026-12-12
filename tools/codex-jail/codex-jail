@@ -318,6 +318,12 @@ for d in $dotgits $gitdirs
         continue
     end
     test -d $d; or continue
+    # A clone nested in the tree: Codex's sandbox guards the repository's own
+    # .git and no other, and nothing in here has a history of its to write.
+    if test $d != $repo/.git; and not contains -- $d $gitdirs
+        set -a b --ro-bind $d $d
+        continue
+    end
     for g in (find $d -maxdepth 7 \( -name objects -o -name refs -o -name logs -o -name lfs \) -prune \
             -o -type d -name hooks -print -o -type f -name config -print 2>/dev/null)
         set -a b --ro-bind $g $g
