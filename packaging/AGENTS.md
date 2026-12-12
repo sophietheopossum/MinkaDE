@@ -30,3 +30,10 @@ are organised.
   config needs a new session, are in `docs/agents/shojiwm.md`.
 - **Agent notes stay out of `/usr`**: `stage-usr.sh` leaves each app tree's `AGENTS.md` and
   `CLAUDE.md` behind, and the packaging tests check it.
+- **No QML is installed, and the package does not depend on Quickshell** (12/12/2026).
+  MinkaLedger's QML window was the last, as `/usr/share/minka/MinkaLedger`: in the tarballs up
+  to 0.99.4, and in the minkade package up to the one built before this change (0.97.0-1 was the
+  last one installed here). Its desktop entry runs `minka-keep --once minkaledger
+  --default-book`, as MinkaConf's runs `minkaconf`. `test_no_qml_is_installed` fails if a `.qml`
+  or a `qmldir` reaches `/usr`. In place of Qt's file dialog the Rust window uses the desktop's
+  chooser, so the package depends on `xdg-desktop-portal` and `xdg-desktop-portal-gtk`.

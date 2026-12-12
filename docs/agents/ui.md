@@ -12,7 +12,7 @@ the same tokens, read from `Proustite.qml` at build time.
 
 - **No literal colors in widgets** — every color goes through `Theme` token. Each
   AntiWebUI app's `theme.rs` adds its own tokens to the `proustite` crate's (MinkaShot's scrim);
-  the one QML app still to be ported, MinkaLedger's window, has a `services/Theme.qml` facade
+  MinkaLedger's old QML window, the last QML in the tree, has a `services/Theme.qml` facade
   doing the same (its `seriesPalette`).
 - `red` is `#FF0000`; the old MinkaMon `glow` token merged into `red`.
 - **Proustite is a Rust crate too** (`Proustite/`): its `build.rs` reads `Proustite.qml`, so
@@ -57,9 +57,10 @@ Stated by Sophie on 17/11/2026, for apps as they move from Quickshell to AntiWeb
   no new QML.
 - **No more Quickshell (24/11/2026, her call):** "port the unported apps to antiwebui, no more
   quickshell". MinkaShot is ported and its QML tree deleted (26/11/2026), and so is MinkaConf
-  (5/12/2026). MinkaLedger's window is what is left to port, and then every QML tree, fallback
-  path and Quickshell dependency goes, MinkaShell's included ("minkashell should not fallback to
-  quickshell").
+  (5/12/2026). MinkaLedger's window is ported too, and what the package starts since 12/12/2026,
+  when the package stopped installing any QML and depending on Quickshell. Its QML tree, with
+  `Proustite.qml` and MinkaLink, is deleted once the Rust window has replaced it on her desktop
+  (`MinkaLedger/AGENTS.md`). ("minkashell should not fallback to quickshell".)
 - **Font: Roboto Flex everywhere** (17/11/2026: "let's go with roboto flex everywhere"), for
   all proportional text in MinkaDE's own UI. Monospace text stays monospace. Noto Sans remains
   the fallback, and Noto's CJK and emoji fonts still cover what Roboto Flex lacks.

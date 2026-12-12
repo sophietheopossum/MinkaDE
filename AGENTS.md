@@ -2,7 +2,8 @@
 
 Sophie's custom Wayland desktop environment. A ShojiWM (smithay) compositor with a session shell
 and apps written in Rust on the AntiWebUI toolkit, sharing a palette and IPC through common
-submodules. One Quickshell window is left, MinkaLedger's, and it is being retired. Runs on a
+submodules. The last QML in the tree is MinkaLedger's old Quickshell window: no longer installed
+(12/12/2026), and deleted once the Rust window has replaced it on her desktop. Runs on a
 Zenbook Duo UX482EG (CachyOS, Intel xe + NVIDIA hybrid, dual-screen "Duo" mode).
 
 ## How these notes are organised
@@ -41,11 +42,13 @@ These hold whatever directory you are in.
   can SIGTERM and SIGKILL the starting user's process named `hellfire` (as root, anyone's).
   `--dry-run` signals nothing but still raises notifications on her desktop.
   `gpuwatchdog --once` prints one reading and exits.
-- **NEVER start the ledger's core by hand without `--db`** (`minka-ledger`, `minka minka-ledger`):
-  with no `--db` and no `$MINKA_LEDGER_DB` it opens Sophie's real book,
-  `~/.local/share/minka-ledger/book.db`, her real finances. Never open, copy or query that file.
-  The window is `minkaledger`, one hyphen away, and refuses when no book is named. Throwaway
-  books and how to look at the window are in `MinkaLedger/AGENTS.md`.
+- **NEVER start the ledger's core or its window with `--default-book`, or without a throwaway
+  book named** (`minka-ledger`, `minkaledger`, `minka <either>`). The default book is
+  `~/.local/share/minka-ledger/book.db`, Sophie's real finances: never open, copy or query that
+  file. Both refuse when no book is named (the core since 12/12/2026), and `--default-book` is
+  how the start menu opens the real one. A core built before that day opens the real book when
+  started bare, and `/usr/bin/minka-ledger` is such a build until the next package is installed.
+  Throwaway books and how to look at the window are in `MinkaLedger/AGENTS.md`.
 - **A test, a probe or a picture never reaches her session**: not its D-Bus (a portal call opens
   a chooser on her desktop), not the compositor's socket, not a window on her screen. Before any
   ShojiWM test, hide the live session as `docs/agents/shojiwm.md` shows: a config runtime under
@@ -67,7 +70,7 @@ Each is a git submodule unless marked.
 | `MinkaMon/` | System monitor, with its sampler. |
 | `MinkaShot/` | Screenshot tool: the Print daemon and the `minkashot` commands. |
 | `MinkaConf/` | Settings window. |
-| `MinkaLedger/` | Personal ledger: a Rust core, and a window being moved from Quickshell to AntiWebUI. |
+| `MinkaLedger/` | Personal ledger: a Rust core and its AntiWebUI window. The Quickshell window it replaced (`ui/`) is still in the tree, installed no more. |
 | `MinkaSyu/` | Package updates: a window and its core. |
 | `MinkaThermal/` | Cooling watch and its load test. |
 | `MinkaFX/` | Guido-style overlay process (Rust, wgpu): snap preview, future OSDs. |
