@@ -330,6 +330,27 @@ for d in $dotgits $gitdirs
     end
 end
 
+# What an editor or another agent obeys without being asked, at the top of
+# the repository and of each working tree in it: a server's path, a task run
+# when the folder opens, a hook. Written in here, it would run a program of
+# the jail's choosing as you. Read-only where there is one (--rw PATH opens
+# it again), and a new one is reported when the jail closes.
+set -l obeyed_names .vscode .idea .zed .claude .codex .mcp.json
+set -l trees $repo
+for d in $dotgits
+    set -l t (path dirname -- $d)
+    contains -- $t $trees; or set -a trees $t
+end
+set -l obeyed
+for t in $trees
+    for name in $obeyed_names
+        if test -e $t/$name; and not test -L $t/$name
+            set -a obeyed $t/$name
+            set -a b --ro-bind $t/$name $t/$name
+        end
+    end
+end
+
 for p in $ro_paths
     set -a b --ro-bind $p $p
 end
@@ -473,16 +494,22 @@ set -l code $status
 
 # A new .git in the tree would be a repository of the jail's making, with
 # hooks and config of its own, that a later `git status` in that directory
-# obeys. Nothing above stops one being made, so say so if one was.
+# obeys. Nothing above stops one being made, so say so if one was. The same
+# for an editor's or an agent's settings that were not there before.
 set -l made
 for g in (git_entries $repo)
     contains -- $g $dotgits; or set -a made $g
+end
+for t in $trees
+    for name in $obeyed_names
+        test -e $t/$name; and not contains -- $t/$name $obeyed; and set -a made $t/$name
+    end
 end
 test $quiet -eq 1; and test (count $made) -eq 0; and exit $code
 echo >&2
 if test (count $made) -gt 0
     isatty stderr; and set_color --bold red >&2
-    echo "$prog: WARNING: these were made in the jail. Look before you run git near them:" >&2
+    echo "$prog: WARNING: these were made in the jail, and git, an editor or an agent would obey them. Look first:" >&2
     for g in $made
         echo "    $g" >&2
     end
