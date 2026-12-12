@@ -47,3 +47,7 @@ cargo test -p gpuwatchdog
   for lspmux to start in place of `/usr/sbin/rust-analyzer`: a language server runs build scripts
   and proc macros on every save, as whoever started it. The jail shares the machine's loopback,
   so with `--net` the model's commands reach local services (the README has the lspmux case).
+  The jail is built for a model that does not heed warnings: nothing in it may depend on the
+  model being told. Before it opens, what is not committed is copied to
+  `~/.cache/codex-jail/snapshots/` (`codex-jail --restore PATH`); nested clones' `.git` and the
+  editors' and agents' settings (`.vscode`, `.claude` and the like) are read-only inside.

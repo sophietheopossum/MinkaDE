@@ -40,6 +40,11 @@ approval prompts. Inside, the model's commands can write the project (not its
 network. Your home directory, your session and your other processes are not
 visible.
 
+What they can write they can also delete. What is committed comes back from
+.git, which they cannot write. What is not (changed and not committed, or not
+tracked) is copied first to ~/.cache/codex-jail/snapshots, out of the jail's
+reach, and what went missing is listed when the jail closes.
+
 Jail options, before any Codex argument:
   --rw PATH        also mount PATH read-write (a file or a directory)
   --ro PATH        also mount PATH read-only
@@ -59,6 +64,11 @@ Jail options, before any Codex argument:
                    repository it belongs to
   --quiet          no banner and no closing reminder
   --print          print the command that would run, and stop
+  --no-snapshot    do not copy the uncommitted and untracked files first
+  --snapshots      list the copies kept for this repository, and stop
+  --from NAME      with --restore: that copy, not the newest
+  --restore PATH   put PATH back as it was in the copy, and stop (the last
+                   option: every argument after it is a path)
   -h, --help       this text (for Codex's own: codex-jail -- --help)
 
 Never mounted, whatever is asked: /, your home as a whole, and
@@ -104,6 +114,10 @@ set -l run 0
 set -l offline 0
 set -l super 0
 set -l quiet 0
+set -l snap 1
+set -l list 0
+set -l restore 0
+set -l from ""
 set -l print 0
 set -l rest
 
@@ -154,6 +168,21 @@ while test $i -le $n
         case --quiet
             set quiet 1
             set i (math $i + 1)
+        case --no-snapshot
+            set snap 0
+            set i (math $i + 1)
+        case --snapshots
+            set list 1
+            set i (math $i + 1)
+        case --from
+            set -l j (math $i + 1)
+            test $j -le $n; or die "--from needs the name of a copy (--snapshots lists them)"
+            set from $argv[$j]
+            set i (math $j + 1)
+        case --restore
+            set restore 1
+            set i (math $i + 1)
+            break
         case --print
             set print 1
             set i (math $i + 1)
@@ -173,7 +202,7 @@ end
 
 # Codex is what runs unless a shell or another command was asked for.
 set -l codex 1
-if test $shell -eq 1; or test $run -eq 1
+if test $shell -eq 1; or test $run -eq 1; or test $list -eq 1; or test $restore -eq 1
     set codex 0
 end
 test $shell -eq 1; and test $run -eq 1; and die "--shell and --run: one of them"
@@ -223,6 +252,46 @@ for d in (git -C $repo rev-parse --absolute-git-dir 2>/dev/null) (git -C $repo r
     end
 end
 
+# ── the copies of what was not committed: listing them, putting one back ─
+set -l cache_root $home/.cache
+set -q XDG_CACHE_HOME; and set cache_root (path resolve -- $XDG_CACHE_HOME)
+# One directory for each repository, beside the jail's cache and not in it.
+set -l snap_base $cache_root/codex-jail/snapshots/(string replace -a / % -- $repo)
+if test $list -eq 1; or test $restore -eq 1
+    set -l names (path basename -- (path filter -d -- $snap_base/2*))
+    test (count $names) -gt 0; or die "no copy is kept for $repo"
+    if test $list -eq 1
+        for name in $names
+            echo $name"  "(find $snap_base/$name \( -type f -o -type l \) | count)" files"
+        end
+        echo "in $snap_base"
+        exit 0
+    end
+    set -l pick $names[-1]
+    test -n "$from"; and set pick $from
+    contains -- $pick $names; or die "--from $pick: no such copy (--snapshots lists them)"
+    test (count $rest) -gt 0; or die "--restore needs a path"
+    for p in $rest
+        set -l abs $p
+        string match -q '/*' -- $p; or set abs $cwd/$p
+        set abs (path normalize -- $abs)
+        is_inside $abs $repo; or die "--restore $p: that is not in $repo"
+        set -l src $snap_base/$pick(string replace -- $repo '' $abs)
+        if not test -e $src; and not test -L $src
+            die "--restore $p: not in the copy $pick, which holds only what was not committed then"
+        end
+        if test -d $src; and not test -L $src
+            mkdir -p $abs
+            cp -a --reflink=auto -T -- $src $abs; or exit 1
+        else
+            mkdir -p (path dirname -- $abs)
+            cp -a --reflink=auto -- $src $abs; or exit 1
+        end
+        echo "$p is as it was at $pick"
+    end
+    exit 0
+end
+
 # ── the extra mounts ─────────────────────────────────────────────────────
 set -l rw_paths
 set -l ro_paths
@@ -253,8 +322,6 @@ set -l uid (id -u)
 set -l codex_home $home/.codex
 set -q CODEX_HOME; and set codex_home (path resolve -- $CODEX_HOME)
 test $run -eq 1; or mkdir -p $codex_home
-set -l cache_root $home/.cache
-set -q XDG_CACHE_HOME; and set cache_root (path resolve -- $XDG_CACHE_HOME)
 # The jail's own ~/.cache, kept on disk between runs: not yours, and not RAM.
 set -l jail_cache $cache_root/codex-jail/cache
 mkdir -p $jail_cache
@@ -451,6 +518,52 @@ if test $print -eq 1
     exit 0
 end
 
+# ── a copy of what git could not give back ───────────────────────────────
+# The model's commands can write the working tree, so they can delete and
+# overwrite in it. What is committed comes back from .git, which they cannot
+# write. What is changed and not committed, or not tracked, would be gone for
+# good: it is copied first, to where the jail does not reach. Ignored files
+# are not copied (target/ is one).
+set -l kept
+set -l kept_n 0
+set -l too_big
+if test $snap -eq 1; and test $run -eq 0
+    # Named by the time, to the millisecond, so that names sort by age.
+    set kept $snap_base/(date +%Y-%m-%d_%H-%M-%S.%3N)
+    while test -e $kept
+        set kept $snap_base/(date +%Y-%m-%d_%H-%M-%S.%3N)
+    end
+    mkdir -p $kept
+    for t in $trees
+        # Files, not directories: an untracked clone is one entry here, and is
+        # a tree of its own in the list.
+        set -l files ./(git -C $t ls-files -z -m -o --exclude-standard 2>/dev/null | string split0 | string match -v -r '/$')
+        echo (git -C $t rev-parse HEAD 2>/dev/null; or echo -)\t$t >>$kept.heads
+        test (count $files) -gt 0; or continue
+        set -l to $kept(string replace -- $repo '' $t)
+        mkdir -p $to
+        cd $t
+        string join0 -- $files | xargs -0 -r sh -c 'find "$@" -maxdepth 0 \( -type f -o -type l \) -size -262145k -print0 2>/dev/null' sh \
+            | xargs -0 -r cp -a --reflink=auto --parents -t $to -- 2>/dev/null
+        set -a too_big $t/(string join0 -- $files | xargs -0 -r sh -c 'find "$@" -maxdepth 0 -type f -size +262144k -print 2>/dev/null' sh | string replace -r '^\./' '')
+        cd $cwd
+    end
+    find $kept -depth -type d -empty -delete 2>/dev/null
+    if test -d $kept
+        set kept_n (find $kept \( -type f -o -type l \) | count)
+    else
+        rm -f $kept.heads
+        set kept
+    end
+    # The newest twenty are kept.
+    set -l all (path filter -d -- $snap_base/2*)
+    if test (count $all) -gt 20
+        for old in $all[1..-21]
+            rm -rf -- $old $old.heads
+        end
+    end
+end
+
 # ── go ───────────────────────────────────────────────────────────────────
 set -l open
 # The jail has the machine's own network, loopback included: bubblewrap cannot
@@ -484,6 +597,12 @@ if test $quiet -eq 0
     else
         echo "  nothing else is open: no network for commands, no home, no session" >&2
     end
+    if test -n "$kept"
+        echo "  kept: the $kept_n files that are not committed, as they are now (--restore PATH)" >&2
+    end
+    for big in $too_big
+        echo "  not kept, over 256 MB: $big" >&2
+    end
 end
 
 # One list, because fish will not run a command whose first word expands to
@@ -505,7 +624,22 @@ for t in $trees
         test -e $t/$name; and not contains -- $t/$name $obeyed; and set -a made $t/$name
     end
 end
-test $quiet -eq 1; and test (count $made) -eq 0; and exit $code
+
+# What was copied and is gone or different now. A change to a tracked file is
+# in `git diff`; these are the losses no diff would show.
+set -l gone
+set -l changed
+if test -n "$kept"
+    for f in (find $kept \( -type f -o -type l \) -printf '%P\n')
+        if not test -e $repo/$f; and not test -L $repo/$f
+            set -a gone $f
+        else if not cmp -s -- $kept/$f $repo/$f
+            set -a changed $f
+        end
+    end
+end
+
+test $quiet -eq 1; and test (count $made) -eq 0; and test (count $gone) -eq 0; and exit $code
 echo >&2
 if test (count $made) -gt 0
     isatty stderr; and set_color --bold red >&2
@@ -515,7 +649,21 @@ if test (count $made) -gt 0
     end
     isatty stderr; and set_color normal >&2
 end
+if test (count $gone) -gt 0
+    isatty stderr; and set_color --bold red >&2
+    echo "$prog: WARNING: not committed when the jail opened, and gone now:" >&2
+    for f in $gone[1..20]
+        echo "    $f" >&2
+    end
+    test (count $gone) -gt 20; and echo "    and "(math (count $gone) - 20)" more" >&2
+    isatty stderr; and set_color normal >&2
+    echo "    codex-jail --restore PATH    puts a file or a directory back" >&2
+end
 test $quiet -eq 1; and exit $code
+if test -n "$kept"
+    test (count $changed) -gt 0; and echo "$prog: changed since the jail opened, among the files that were not committed: "(count $changed) >&2
+    echo "$prog: they are kept as they were, in $kept" >&2
+end
 echo "$prog: the jail is closed. Before trusting what it left, on the host:" >&2
 echo "    git -C $repo status" >&2
 echo "    git -C $repo diff" >&2

@@ -34,6 +34,8 @@ codex-jail --inspect-host          # /sys, /var/log and the package database, re
 codex-jail --shell                 # a shell in the jail, to look around
 codex-jail --print                 # the command it would run
 codex-jail --run --offline -- cargo test -p minka-save   # another program in the jail, no Codex
+codex-jail --snapshots             # the copies kept of what was not committed
+codex-jail --restore notes/todo.md # put a file or a directory back from the newest copy
 ```
 
 Jail options come first. The first argument that is not one, or `--`, starts Codex's own.
@@ -113,6 +115,32 @@ Two layers, and each does what the other cannot.
 So the model's commands cannot commit, cannot reach the network and cannot leave the repository,
 and Codex itself cannot see your home or your session.
 
+## What the model can still wreck, and how it comes back
+
+No prompt stands between the model and the working tree: what its commands can write, they can
+delete or overwrite, whatever it was told. Three things make that survivable without asking it
+to be careful.
+
+- **What is committed comes back from git.** The model's commands cannot write the repository's
+  `.git` or a submodule's (Codex's sandbox), nor that of a clone nested in the tree (the jail:
+  Codex's sandbox does not cover those, and without this `rm -rf` would take their history).
+- **What is not committed is copied first.** Before the jail opens, every file that is changed
+  and not committed, or not tracked, in the repository, its submodules and its nested clones,
+  is copied to `~/.cache/codex-jail/snapshots/`, which the jail cannot see. When the jail closes
+  it lists the ones that are gone. `codex-jail --restore PATH` puts a file or a directory back
+  from the newest copy, `--from NAME` from an older one, and `--snapshots` lists them. The
+  newest twenty are kept. The copies are reflinks where the filesystem has them, so they take
+  little room. `--no-snapshot` skips the copy; `--run` never makes one.
+- **What an editor or another agent obeys cannot be rewritten.** `.vscode`, `.idea`, `.zed`,
+  `.claude`, `.codex` and `.mcp.json` hold a server's path, a task run when the folder opens, a
+  hook: written in the jail, they would run a program of its choosing as you. They are
+  read-only where they exist (`--rw .vscode` opens one again), and one made in the jail is
+  named when it closes, as a new `.git` is.
+
+Not copied: files that git ignores (`target/` is one, and so is anything else `.gitignore`
+names), and single files over 256 MB, which are named when the jail opens. On this checkout the
+copy adds two to four seconds to the start: git looks at half a million files.
+
 The whole jail runs in a systemd scope capped at 8 GB (slowed from 5 GB), at low priority, with
 `CARGO_BUILD_JOBS=2`, so a build in it cannot starve the desktop. `CODEX_JAIL_MEM_HIGH`,
 `CODEX_JAIL_MEM_MAX`, `CODEX_JAIL_MEM_SWAP` and `CODEX_JAIL_JOBS` change the figures, and
@@ -154,6 +182,11 @@ kache would start a new cache. `target/` is the checkout's own either way.
   `$XDG_RUNTIME_DIR`, which the jail does not have). Other local services stay reachable with
   `--net`. Closing them all takes a network namespace of the jail's own, which needs `pasta`
   (the `passt` package): not built yet.
+- **Ignored files can be deleted for good.** They are not in git and not in the copy. `target/`
+  is rebuilt; a database or a `.env` that `.gitignore` names would be lost.
+- **Notes for agents can be rewritten.** `AGENTS.md`, `CLAUDE.md` and the `HANDOFF` files are
+  ordinary files in the tree, and the next agent to read them may be one that is not in a jail.
+  A change to a tracked one is in `git diff`; read it as you would read code.
 - **`git diff` does not show everything.** Ignored and untracked files, and `target/`, are not in
   it. The launcher warns on exit if a new `.git` appeared anywhere in the tree, because a later
   `git status` in that directory would obey its config and hooks.

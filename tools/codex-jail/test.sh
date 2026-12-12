@@ -18,7 +18,9 @@ mkdir -p "$HOME/.cache/codex-jail"
 T=$(mktemp -d "$HOME/.cache/codex-jail/test.XXXXXX")
 # The second is where bubblewrap made the mount points for $T, in the jail's
 # own cache: this repository is under ~/.cache, which the jail covers.
-trap 'rm -rf "$T" "$HOME/.cache/codex-jail/cache/codex-jail/$(basename "$T")"' EXIT
+# The third is the copies codex-jail keeps of what is not committed here.
+SNAPS="${XDG_CACHE_HOME:-$HOME/.cache}/codex-jail/snapshots/${T//\//%}%repo"
+trap 'rm -rf "$T" "$HOME/.cache/codex-jail/cache/codex-jail/$(basename "$T")" "$SNAPS"' EXIT
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok    %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; }
@@ -114,6 +116,38 @@ if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/systemd/private" ]; then
   case "$cg" in *.scope) ok "the jail runs in a scope of its own";; *) bad "the jail runs in a scope of its own" "cgroup: $cg";; esac
   [ "$max" = 8589934592 ] && ok "capped at 8G" || bad "capped at 8G" "memory.max: $max"
 else echo "  skip  no systemd user session"; fi
+
+echo "what git could not give back, and what the model must not rewrite"
+me=(-c user.name=t -c user.email=t@example.invalid)
+echo kept > tracked.txt; printf 'build/\n' > .gitignore; git add -A >/dev/null 2>&1; git "${me[@]}" commit -q -m first
+echo "not committed" > loose.txt; mkdir notes build; echo one > "notes/a b.md"; echo edit >> tracked.txt; echo "in sub" > sub/new.txt; echo junk > build/junk
+git init -q nested; echo n > nested/n.txt; git -C nested add -A; git -C nested "${me[@]}" commit -q -m "the only copy"
+mkdir .vscode .claude; echo '{}' > .vscode/settings.json; echo '{}' > .claude/settings.json
+before=$(ls -d "$SNAPS"/2*/ 2>/dev/null | wc -l)
+"$JAIL" --no-limit --quiet --no-snapshot --shell -c true; "$JAIL" --no-limit --print >/dev/null; "$JAIL" --run --no-limit --quiet -- /usr/bin/true
+[ "$(ls -d "$SNAPS"/2*/ 2>/dev/null | wc -l)" = "$before" ] && ok "--no-snapshot, --print and --run make no copy" || bad "--no-snapshot, --print and --run make no copy"
+# A session that deletes and overwrites what was never committed, and tries the rest.
+wreck='rm -rf loose.txt notes sub/new.txt; echo gone > tracked.txt; rm -rf nested/.git/objects; echo x > .vscode/settings.json; echo x > .claude/settings.json; mkdir -p sub/.vscode; ls ~/.cache/codex-jail; true'
+out=$("$JAIL" --no-limit --shell -c "codex sandbox -c 'sandbox_mode=\"workspace-write\"' -- bash -c '$wreck' 2>/dev/null" 2>&1)
+wrecked=$(ls -d "$SNAPS"/2*/ | tail -1)
+[ ! -e loose.txt ] && [ ! -e notes ] && [ "$(cat tracked.txt)" = gone ] && ok "the model's commands can delete what is not committed" || bad "the model's commands can delete what is not committed" "the test below has nothing to find"
+case $out in *"gone now:"*"notes/a b.md"*) ok "what went missing is named when the jail closes";; *) bad "what went missing is named when the jail closes" "$out";; esac
+case $out in *"$T/repo/sub/.vscode"*) ok "editor settings made in the jail are reported";; *) bad "editor settings made in the jail are reported" "$out";; esac
+case $out in *snapshots*"● JAILED"*|*"● JAILED"*"gone now"*) case $(printf '%s\n' "$out" | sed -n '/^  /d; /JAILED/,/WARNING/p') in *snapshots*) bad "the copies are out of the jail's reach";; *) ok "the copies are out of the jail's reach";; esac;; *) bad "the copies are out of the jail's reach" "$out";; esac
+# By its own git dir: with that emptied, `git -C nested` would answer for the repository around it.
+git --git-dir=nested/.git cat-file -e 'HEAD^{tree}' 2>/dev/null && ok "a nested clone's history cannot be deleted" || bad "a nested clone's history cannot be deleted"
+[ "$(cat .vscode/settings.json)" = '{}' ] && ok "an editor's settings cannot be rewritten" || bad "an editor's settings cannot be rewritten"
+[ "$(cat .claude/settings.json)" = '{}' ] && ok "another agent's settings cannot be rewritten" || bad "another agent's settings cannot be rewritten"
+in_jail "--rw opens an editor's settings again" "rw" '(echo >> .vscode/settings.json) 2>/dev/null && echo rw || echo ro' --rw .vscode
+[ -e "$wrecked/loose.txt" ] && [ ! -e "$wrecked/build" ] && [ ! -e "$wrecked/file.txt" ] && [ ! -e "$wrecked/nested/n.txt" ] && ok "the copy holds what is not committed, and not what is ignored or committed" || bad "the copy holds what is not committed, and not what is ignored or committed" "$(cd "$wrecked" && find . -type f | tr '\n' ' ')"
+expect "--restore puts files and directories back" 0 "as it was" "$JAIL" --from "$(basename "$wrecked")" --restore loose.txt notes sub/new.txt tracked.txt
+[ "$(cat loose.txt 2>/dev/null)" = "not committed" ] && [ "$(cat "notes/a b.md" 2>/dev/null)" = one ] && [ "$(cat sub/new.txt 2>/dev/null)" = "in sub" ] && [ "$(tail -1 tracked.txt)" = edit ] && ok "what comes back is what was there" || bad "what comes back is what was there" "$(ls; cat tracked.txt)"
+expect "--restore: a committed file is not in a copy" 2 "not in the copy" "$JAIL" --restore file.txt
+expect "--restore: a path outside the repository" 2 "that is not in" "$JAIL" --restore /etc/hostname
+expect "--from: a name that is not there" 2 "no such copy" "$JAIL" --from 1999 --restore loose.txt
+expect "--snapshots lists the copies" 0 " files" "$JAIL" --snapshots
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21; do "$JAIL" --no-limit --quiet --shell -c true; done
+[ "$(ls -d "$SNAPS"/2*/ | wc -l)" = 20 ] && ok "the newest twenty copies are kept" || bad "the newest twenty copies are kept" "$(ls -d "$SNAPS"/2*/ | wc -l)"
 
 echo "another program in the jail (--run)"
 expect "--run needs a command" 2 "--run needs a command" "$JAIL" --run
