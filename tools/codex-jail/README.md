@@ -94,7 +94,7 @@ Two layers, and each does what the other cannot.
 | every `.git`: the repository's, each submodule's, a nested clone's | read-only. `--git` opens the repository's and its submodules', hooks and config excepted |
 | `.vscode`, `.idea`, `.zed`, `.claude`, `.codex`, `.mcp.json`, at the top of each working tree | read-only where there is one |
 | `/usr`, `/etc` | read-only |
-| `~/.codex` | read-write: Codex's login, sessions and settings |
+| `~/.codex` | read-write for Codex's login, sessions and databases; read-only for its settings, hooks, plugins and skills |
 | `~/.cargo` | read-only, at its real path, so cargo's records in `target/` match your own builds |
 | `~/.cache` | a directory of the jail's own (`~/.cache/codex-jail/cache` outside), kept between runs |
 | the rest of your home | not there |
@@ -113,6 +113,10 @@ Two layers, and each does what the other cannot.
 
 So the model's commands cannot commit, cannot reach the network and cannot leave the repository,
 and Codex itself cannot see your home or your session.
+
+Codex's hooks do not run in the jail (`features.hooks=false`). Hooks set up outside call
+programs in your home, which is not there, and Codex stops at every start to ask whether it
+may trust them.
 
 ## What the model can still wreck, and how it comes back
 

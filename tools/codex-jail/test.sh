@@ -68,6 +68,9 @@ out=$("$JAIL" --net --no-limit --rw "$T/extra" --print 2>&1)
 case $out in *network_access=true*) ok "--net gives commands the network";; *) bad "--net gives commands the network";; esac
 case $out in *MemoryMax=*) bad "--no-limit drops the scope";; *) ok "--no-limit drops the scope";; esac
 case $out in *"writable_roots="*"$T/extra"*) ok "--rw is a writable root for Codex's sandbox too";; *) bad "--rw is a writable root for Codex's sandbox too";; esac
+out=$("$JAIL" --no-limit --print 2>&1)
+case $out in *features.hooks=false*) ok "hooks are off in the jail";; *) bad "hooks are off in the jail";; esac
+case $out in *"$T/repo"*'trust_level="trusted"'*) ok "Codex is not left to ask whether it trusts the folder";; *) bad "Codex is not left to ask whether it trusts the folder";; esac
 
 echo "inside the jail"
 in_jail "the project is there and writable" "hello" 'cat file.txt && touch made-inside && rm made-inside'
@@ -80,6 +83,8 @@ in_jail "/usr cannot be written"    "ro" 'touch /usr/probe 2>/dev/null && echo r
 # The jail, not only Codex's sandbox inside it: a command the reviewer let out is still in here.
 in_jail "the jail cannot write .git" "ro" 'touch .git/probe 2>/dev/null && echo rw || echo ro'
 in_jail "--git: the jail can write .git, and still not its hooks" "rw ro" 'touch .git/probe 2>/dev/null && rm .git/probe && printf "rw " || printf "ro "; touch .git/hooks/probe 2>/dev/null && echo rw || echo ro' --git
+in_jail "Codex's settings, hooks and plugins cannot be written" "ro" 'for f in config.toml hooks.json plugins skills; do [ -e ~/.codex/$f ] && [ -w ~/.codex/$f ] && echo "rw $f"; done | grep -q . && echo rw || echo ro'
+in_jail "Codex can still write its sessions" "rw" 'd=$(mktemp -d ~/.codex/probe.XXXXXX 2>/dev/null) && rmdir "$d" && echo rw || echo ro'
 in_jail "git hooks cannot be written" "ro" 'touch .git/hooks/probe 2>/dev/null && echo rw || echo ro'
 in_jail "git config cannot be written" "ro" '(echo x >> .git/config) 2>/dev/null && echo rw || echo ro'
 in_jail "a submodule's .git file cannot be rewritten" "ro" '(echo "gitdir: /tmp/evil" > sub/.git) 2>/dev/null && echo rw || echo ro'

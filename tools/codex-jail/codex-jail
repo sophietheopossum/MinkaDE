@@ -217,7 +217,7 @@ if test $codex -eq 1
     # What would undo the jail from inside Codex's own arguments.
     for a in $rest
         switch $a
-            case --dangerously-bypass-approvals-and-sandbox --yolo --approve-for-me --remote '--remote=*' --cloud '*danger-full-access*'
+            case --dangerously-bypass-approvals-and-sandbox --yolo --approve-for-me --dangerously-bypass-hook-trust --remote '--remote=*' --cloud '*danger-full-access*'
                 die "$a is not for a jailed session (codex-host is the way to work on the host)"
         end
     end
@@ -369,6 +369,22 @@ if test $run -eq 0
     end
 end
 
+# What a Codex outside the jail would run or obey later: its settings, its
+# hooks, its plugins and skills. A session does not write them (it writes its
+# sessions, logs and databases), so they are read-only in here, and a command
+# let out of the sandbox cannot leave something for the next Codex to run.
+# One of these that was not there before is reported when the jail closes.
+set -l codex_obeyed config.toml hooks.json plugins skills packages rules prompts AGENTS.md
+set -l codex_had
+if test $run -eq 0
+    for name in $codex_obeyed
+        if test -e $codex_home/$name
+            set -a codex_had $name
+            set -a b --ro-bind $codex_home/$name $codex_home/$name
+        end
+    end
+end
+
 # Cargo's home at its real path and read-only, so the paths cargo records in
 # target/ are the ones your own builds use, and nothing in it can be swapped.
 for d in $home/.cargo $home/.rustup
@@ -496,12 +512,20 @@ else
     end
     set -l netflag false
     test $net -eq 1; and set netflag true
+    # Hooks are off: yours call programs in your home, which is not here, and
+    # Codex would stop at every start to ask whether to trust them.
     set inner codex --no-daemon \
         -c 'sandbox_mode="workspace-write"' \
         -c 'approval_policy="never"' \
         -c "sandbox_workspace_write.network_access=$netflag" \
         -c "sandbox_workspace_write.writable_roots=["(string join , $roots)"]" \
-        $rest
+        -c features.hooks=false
+    # You started the jail here: Codex need not ask whether to trust the
+    # folder, and could not record the answer in a config it cannot write.
+    # (The whole table in one value: Codex splits the key of a -c at every
+    # dot, quoted or not, and most paths here have one.)
+    string match -q -r '["\\\\]' -- $repo; or set -a inner -c "projects={\"$repo\"={trust_level=\"trusted\"}}"
+    set -a inner $rest
 end
 
 # ── a cap on memory, so a build in the jail cannot starve the desktop ────
@@ -642,6 +666,11 @@ end
 for t in $trees
     for name in $obeyed_names
         test -e $t/$name; and not contains -- $t/$name $obeyed; and set -a made $t/$name
+    end
+end
+if test $run -eq 0
+    for name in $codex_obeyed
+        test -e $codex_home/$name; and not contains -- $name $codex_had; and set -a made $codex_home/$name
     end
 end
 
