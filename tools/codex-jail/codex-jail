@@ -1,0 +1,402 @@
+#!/usr/bin/fish
+# codex-jail: run Codex with no approval prompts, inside a jail.
+#
+# Two layers. This script puts Codex in a bubblewrap jail that holds the
+# project and little else: your home is an empty directory with Codex's own
+# state and a few caches in it, your session's sockets and environment are
+# not there, and the processes outside cannot be seen. Inside it, Codex runs
+# with its own sandbox on and approvals off, so the commands the model runs
+# cannot write outside the project, cannot touch .git and have no network.
+#
+# The jail keeps the network: Codex needs it to reach its model. It is the
+# inner sandbox that takes it from the commands, and --net gives it back.
+#
+#   codex-jail [JAIL OPTIONS] [--] [CODEX ARGUMENTS]
+#
+# Run `codex-jail --help` for the options. Install a COPY of this file in
+# ~/.local/bin, never a link into a checkout: the jail can write the
+# checkout, and a link would let what runs in it rewrite its own jailer.
+
+set -g prog codex-jail
+
+function die
+    echo "$prog: $argv" >&2
+    exit 2
+end
+
+function usage
+    echo "usage: codex-jail [JAIL OPTIONS] [--] [CODEX ARGUMENTS]
+
+Runs Codex in a bubblewrap jail around the git repository you are in, with no
+approval prompts. Inside, the model's commands can write the project (not its
+.git), /tmp and a cache of the jail's own, and nothing else. They have no
+network. Your home directory, your session and your other processes are not
+visible.
+
+Jail options, before any Codex argument:
+  --rw PATH        also mount PATH read-write (a file or a directory)
+  --ro PATH        also mount PATH read-only
+  --inspect-host   mount /sys, /var/log and the package database read-only
+  --net            let the model's commands use the network
+  --kache          share the host's kache build cache (off: no rustc wrapper)
+  --no-limit       do not put the jail in a memory-capped systemd scope
+  --shell          start a shell in the jail instead of Codex (jail only,
+                   without Codex's own sandbox: for looking around)
+  --print          print the command that would run, and stop
+  -h, --help       this text (for Codex's own: codex-jail -- --help)
+
+Never mounted, whatever is asked: /, your home as a whole, and
+$never_mount.
+
+Environment:
+  CODEX_JAIL_MEM_HIGH  memory where the jail is slowed  (default 5G)
+  CODEX_JAIL_MEM_MAX   memory where it is stopped       (default 8G)
+  CODEX_JAIL_MEM_SWAP  swap it may use                  (default 2G)
+  CODEX_JAIL_JOBS      CARGO_BUILD_JOBS inside          (default 2)
+
+For work on the machine itself (systemctl, packages), use codex-host."
+end
+
+# True when $child is $parent or lies under it. Both are resolved paths.
+function is_inside -a child parent
+    test "$child" = "$parent"; and return 0
+    test "$parent" = /; and return 0
+    set -l prefix "$parent/"
+    test (string sub -l (string length -- $prefix) -- "$child/") = $prefix
+end
+
+# Every .git under $root, file or directory: the repository's own, its
+# submodules' and any nested clone's. Build output is not searched.
+function git_entries -a root
+    find $root -maxdepth 6 \( -name target -o -name node_modules -o -name objects \) -prune \
+        -o -name .git -print 2>/dev/null | sort
+end
+
+set -g home (path resolve -- $HOME)
+# What no option mounts: keys, and Sophie's real ledger book.
+set -g never_mount ~/.ssh ~/.gnupg ~/.password-store ~/.local/share/keyrings ~/.local/share/minka-ledger
+
+# ── options ──────────────────────────────────────────────────────────────
+set -l rw
+set -l ro
+set -l net 0
+set -l inspect 0
+set -l kache 0
+set -l limit 1
+set -l shell 0
+set -l print 0
+set -l rest
+
+set -l i 1
+set -l n (count $argv)
+while test $i -le $n
+    set -l a $argv[$i]
+    switch $a
+        case --rw --ro
+            set -l j (math $i + 1)
+            test $j -le $n; or die "$a needs a path"
+            if test $a = --rw
+                set -a rw $argv[$j]
+            else
+                set -a ro $argv[$j]
+            end
+            set i (math $j + 1)
+        case '--rw=*'
+            set -a rw (string replace -- '--rw=' '' $a)
+            set i (math $i + 1)
+        case '--ro=*'
+            set -a ro (string replace -- '--ro=' '' $a)
+            set i (math $i + 1)
+        case --net
+            set net 1
+            set i (math $i + 1)
+        case --inspect-host
+            set inspect 1
+            set i (math $i + 1)
+        case --kache
+            set kache 1
+            set i (math $i + 1)
+        case --no-limit
+            set limit 0
+            set i (math $i + 1)
+        case --shell
+            set shell 1
+            set i (math $i + 1)
+        case --print
+            set print 1
+            set i (math $i + 1)
+        case -h --help
+            usage
+            exit 0
+        case --
+            set i (math $i + 1)
+            break
+        case '*'
+            break
+    end
+end
+if test $i -le $n
+    set rest $argv[$i..-1]
+end
+
+# What would undo the jail from inside Codex's own arguments.
+for a in $rest
+    switch $a
+        case --dangerously-bypass-approvals-and-sandbox --yolo --approve-for-me --remote '--remote=*' --cloud '*danger-full-access*'
+            die "$a is not for a jailed session (codex-host is the way to work on the host)"
+    end
+end
+
+# ── the project ──────────────────────────────────────────────────────────
+command -q bwrap; or die "bubblewrap (bwrap) is not installed"
+command -q codex; or die "codex is not installed"
+
+set -l cwd (path resolve -- $PWD)
+if test "$cwd" = /; or test "$cwd" = "$home"
+    die "run it inside a git repository, not in $cwd"
+end
+set -l repo (git rev-parse --show-toplevel 2>/dev/null)
+or die "$cwd is not inside a git repository"
+set repo (path resolve -- $repo)
+if is_inside $home $repo
+    die "the repository here is $repo, which holds your whole home: not mounting that"
+end
+
+# Where git keeps this checkout's own state, when that is outside it (a
+# submodule opened alone, a linked worktree).
+set -l gitdirs
+for d in (git rev-parse --absolute-git-dir 2>/dev/null) (git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+    set d (path resolve -- $d)
+    if not is_inside $d $repo; and not contains -- $d $gitdirs
+        set -a gitdirs $d
+    end
+end
+
+# ── the extra mounts ─────────────────────────────────────────────────────
+set -l rw_paths
+set -l ro_paths
+for kind in rw ro
+    for p in $$kind
+        set -l r (path resolve -- $p)
+        test -e "$r"; or die "--$kind $p: no such file or directory"
+        string match -q -r '["\\\\]' -- "$r"; and die "--$kind $p: a path with a quote or a backslash in it cannot be passed on"
+        if test "$r" = /; or is_inside $home $r
+            die "--$kind $p: not mounting / or your home as a whole (name what is needed in it)"
+        end
+        for s in $never_mount
+            set -l sr (path resolve -- $s)
+            if is_inside $r $sr; or is_inside $sr $r
+                die "--$kind $p: $s is never mounted"
+            end
+        end
+        if test $kind = rw
+            set -a rw_paths $r
+        else
+            set -a ro_paths $r
+        end
+    end
+end
+
+# ── the jail ─────────────────────────────────────────────────────────────
+set -l uid (id -u)
+set -l codex_home $home/.codex
+set -q CODEX_HOME; and set codex_home (path resolve -- $CODEX_HOME)
+mkdir -p $codex_home
+set -l cache_root $home/.cache
+set -q XDG_CACHE_HOME; and set cache_root (path resolve -- $XDG_CACHE_HOME)
+# The jail's own ~/.cache, kept on disk between runs: not yours, and not RAM.
+set -l jail_cache $cache_root/codex-jail/cache
+mkdir -p $jail_cache
+
+set -l b \
+    --die-with-parent --unshare-pid --unshare-ipc --unshare-uts --unshare-cgroup-try \
+    --ro-bind /usr /usr --ro-bind /etc /etc \
+    --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/bin /sbin \
+    --proc /proc --dev /dev \
+    --size 4294967296 --tmpfs /tmp \
+    --tmpfs /run --perms 0700 --dir /run/user/$uid \
+    --tmpfs /var --dir /var/tmp \
+    --size 268435456 --tmpfs /home --dir $home \
+    --bind $jail_cache $home/.cache \
+    --bind $codex_home $codex_home
+
+# A terminal that can be written into from inside is a way out. Kernels with
+# dev.tty.legacy_tiocsti=0 have closed it; elsewhere the jail gets its own
+# session.
+if test (cat /proc/sys/dev/tty/legacy_tiocsti 2>/dev/null; or echo 1) != 0
+    set -a b --new-session
+end
+
+# /etc/resolv.conf is often a link into /run, which is not here.
+set -l resolv (path resolve -- /etc/resolv.conf)
+if not is_inside $resolv /etc; and test -e $resolv
+    set -a b --ro-bind $resolv $resolv
+end
+
+# Codex outside the jail may have a background server running, with its
+# sockets and locks in these. A jailed Codex that reached it would be giving
+# its commands to a process that is not in the jail.
+for d in ipc app-server-control app-server-daemon
+    test -d $codex_home/$d; and set -a b --tmpfs $codex_home/$d
+end
+
+# Cargo's home at its real path and read-only, so the paths cargo records in
+# target/ are the ones your own builds use, and nothing in it can be swapped.
+for d in $home/.cargo $home/.rustup
+    test -e $d; and set -a b --ro-bind $d $d
+end
+
+set -a b --bind $repo $repo
+for d in $gitdirs
+    set -a b --bind $d $d
+end
+# What git runs or obeys outside the jail later, and no diff shows: hooks,
+# config, and the one-line .git file that says where a submodule's state
+# is. Read-only, for the repository, each submodule and any clone nested
+# in the tree.
+set -l dotgits (git_entries $repo)
+for d in $dotgits $gitdirs
+    if test -f $d
+        set -a b --ro-bind $d $d
+        continue
+    end
+    test -d $d; or continue
+    for g in (find $d -maxdepth 7 \( -name objects -o -name refs -o -name logs -o -name lfs \) -prune \
+            -o -type d -name hooks -print -o -type f -name config -print 2>/dev/null)
+        set -a b --ro-bind $g $g
+    end
+end
+
+for p in $ro_paths
+    set -a b --ro-bind $p $p
+end
+for p in $rw_paths
+    set -a b --bind $p $p
+end
+if test $inspect -eq 1
+    set -a b --ro-bind /sys /sys --ro-bind /var/log /var/log
+    test -d /var/lib/pacman; and set -a b --ro-bind /var/lib/pacman /var/lib/pacman
+end
+if test $kache -eq 1
+    test -d $cache_root/kache; or die "--kache: there is no $cache_root/kache"
+    set -a b --bind $cache_root/kache $home/.cache/kache
+    test -d $home/.config/kache; and set -a b --ro-bind $home/.config/kache $home/.config/kache
+end
+
+# ── the environment: none of yours but what a terminal program needs ─────
+set -l term $TERM
+test -e /usr/share/terminfo/(string sub -l 1 -- "$term")/$term; or set term xterm-256color
+set -l jobs 2
+set -q CODEX_JAIL_JOBS; and set jobs $CODEX_JAIL_JOBS
+set -l jpath /usr/local/bin:/usr/bin
+test -d $home/.cargo/bin; and set jpath $home/.cargo/bin:$jpath
+set -a b --clearenv \
+    --setenv HOME $home --setenv USER $USER --setenv LOGNAME $USER \
+    --setenv SHELL /usr/bin/bash --setenv PATH $jpath \
+    --setenv TERM $term --setenv XDG_RUNTIME_DIR /run/user/$uid \
+    --setenv CODEX_HOME $codex_home --setenv CODEX_JAIL 1 \
+    --setenv CARGO_BUILD_JOBS $jobs
+for v in LANG LC_ALL LC_CTYPE LC_MESSAGES TZ COLORTERM NO_COLOR OPENAI_API_KEY OPENAI_BASE_URL
+    set -q $v; and set -a b --setenv $v $$v
+end
+# No kache in the jail unless asked: its cache would be a new one, in RAM.
+test $kache -eq 1; or set -a b --setenv RUSTC_WRAPPER ""
+set -a b --chdir $cwd
+
+# ── what runs inside ─────────────────────────────────────────────────────
+set -l inner
+if test $shell -eq 1
+    set inner /usr/bin/bash $rest
+else
+    # Codex's own sandbox, around every command the model runs: writes only
+    # in the project (never .git), /tmp and the roots below, and no network
+    # unless --net. Approvals off: a command the sandbox stops is an error
+    # the model sees, not a question for you.
+    set -l roots \"$home/.cache\"
+    for p in $rw_paths
+        set -a roots \"$p\"
+    end
+    set -l netflag false
+    test $net -eq 1; and set netflag true
+    set inner codex --no-daemon \
+        -c 'sandbox_mode="workspace-write"' \
+        -c 'approval_policy="never"' \
+        -c "sandbox_workspace_write.network_access=$netflag" \
+        -c "sandbox_workspace_write.writable_roots=["(string join , $roots)"]" \
+        $rest
+end
+
+# ── a cap on memory, so a build in the jail cannot starve the desktop ────
+set -l outer
+if test $limit -eq 1; and command -q systemd-run; and test -S "$XDG_RUNTIME_DIR/systemd/private"
+    set -l high 5G
+    set -l max 8G
+    set -l swap 2G
+    set -q CODEX_JAIL_MEM_HIGH; and set high $CODEX_JAIL_MEM_HIGH
+    set -q CODEX_JAIL_MEM_MAX; and set max $CODEX_JAIL_MEM_MAX
+    set -q CODEX_JAIL_MEM_SWAP; and set swap $CODEX_JAIL_MEM_SWAP
+    set outer systemd-run --user --scope --quiet --collect \
+        -p MemoryHigh=$high -p MemoryMax=$max -p MemorySwapMax=$swap -p CPUWeight=50 --
+    command -q choom; and set -a outer choom -n 500 --
+    set -a outer nice -n 10
+else if test $limit -eq 1
+    echo "$prog: no systemd user session here, so no memory cap" >&2
+end
+
+if test $print -eq 1
+    string join -- ' ' (string escape -- $outer bwrap $b -- $inner)
+    exit 0
+end
+
+# ── go ───────────────────────────────────────────────────────────────────
+set -l open
+test $net -eq 1; and set -a open "commands have the network"
+test $inspect -eq 1; and set -a open "/sys, /var/log and the package database are readable"
+test $kache -eq 1; and set -a open "the kache cache is shared"
+for p in $rw_paths
+    set -a open "read-write: $p"
+end
+for p in $ro_paths
+    set -a open "read-only: $p"
+end
+if isatty stderr
+    set_color --bold green >&2
+    echo "● JAILED Codex in $repo" >&2
+    set_color normal >&2
+else
+    echo "● JAILED Codex in $repo" >&2
+end
+if test (count $open) -gt 0
+    for o in $open
+        echo "  open: $o" >&2
+    end
+else
+    echo "  nothing else is open: no network for commands, no home, no session" >&2
+end
+
+# One list, because fish will not run a command whose first word expands to
+# nothing, and $outer is empty when there is no cap.
+set -l cmd $outer bwrap $b -- $inner
+$cmd
+set -l code $status
+
+# A new .git in the tree would be a repository of the jail's making, with
+# hooks and config of its own, that a later `git status` in that directory
+# obeys. Nothing above stops one being made, so say so if one was.
+set -l made
+for g in (git_entries $repo)
+    contains -- $g $dotgits; or set -a made $g
+end
+echo >&2
+if test (count $made) -gt 0
+    isatty stderr; and set_color --bold red >&2
+    echo "$prog: WARNING: these were made in the jail. Look before you run git near them:" >&2
+    for g in $made
+        echo "    $g" >&2
+    end
+    isatty stderr; and set_color normal >&2
+end
+echo "$prog: the jail is closed. Before trusting what it left, on the host:" >&2
+echo "    git -C $repo status" >&2
+echo "    git -C $repo diff" >&2
+exit $code
