@@ -77,6 +77,9 @@ in_jail "no session sockets"        "0" 'ls -A "$XDG_RUNTIME_DIR" | wc -l'
 in_jail "none of your environment"  "clean" '[ -z "${DBUS_SESSION_BUS_ADDRESS:-}${WAYLAND_DISPLAY:-}${SSH_AUTH_SOCK:-}${DISPLAY:-}" ] && echo clean || echo leaked'
 in_jail "no other processes"        "bwrap" 'cat /proc/1/comm'
 in_jail "/usr cannot be written"    "ro" 'touch /usr/probe 2>/dev/null && echo rw || echo ro'
+# The jail, not only Codex's sandbox inside it: a command the reviewer let out is still in here.
+in_jail "the jail cannot write .git" "ro" 'touch .git/probe 2>/dev/null && echo rw || echo ro'
+in_jail "--git: the jail can write .git, and still not its hooks" "rw ro" 'touch .git/probe 2>/dev/null && rm .git/probe && printf "rw " || printf "ro "; touch .git/hooks/probe 2>/dev/null && echo rw || echo ro' --git
 in_jail "git hooks cannot be written" "ro" 'touch .git/hooks/probe 2>/dev/null && echo rw || echo ro'
 in_jail "git config cannot be written" "ro" '(echo x >> .git/config) 2>/dev/null && echo rw || echo ro'
 in_jail "a submodule's .git file cannot be rewritten" "ro" '(echo "gitdir: /tmp/evil" > sub/.git) 2>/dev/null && echo rw || echo ro'
@@ -146,6 +149,8 @@ expect "--restore: a committed file is not in a copy" 2 "not in the copy" "$JAIL
 expect "--restore: a path outside the repository" 2 "that is not in" "$JAIL" --restore /etc/hostname
 expect "--from: a name that is not there" 2 "no such copy" "$JAIL" --from 1999 --restore loose.txt
 expect "--snapshots lists the copies" 0 " files" "$JAIL" --snapshots
+"$JAIL" --no-limit --quiet --git --shell -c true
+[ -s "$(ls -d "$SNAPS"/2*/ | tail -1 | sed 's|/$||').refs" ] && ok "--git: where the branches were is noted first" || bad "--git: where the branches were is noted first" "$(ls "$SNAPS" | tail -4 | tr "\n" " ")"
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21; do "$JAIL" --no-limit --quiet --shell -c true; done
 [ "$(ls -d "$SNAPS"/2*/ | wc -l)" = 20 ] && ok "the newest twenty copies are kept" || bad "the newest twenty copies are kept" "$(ls -d "$SNAPS"/2*/ | wc -l)"
 

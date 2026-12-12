@@ -51,6 +51,7 @@ Jail options, before any Codex argument:
   --inspect-host   mount /sys, /var/log and the package database read-only
   --net            let the model's commands use the network (this machine's
                    local services with it: see the README)
+  --git            let the jail write .git, so that Codex can commit
   --kache          share the host's kache build cache (off: no rustc wrapper)
   --no-limit       do not put the jail in a memory-capped systemd scope
   --shell          start a shell in the jail instead of Codex (jail only,
@@ -115,6 +116,7 @@ set -l offline 0
 set -l super 0
 set -l quiet 0
 set -l snap 1
+set -l git 0
 set -l list 0
 set -l restore 0
 set -l from ""
@@ -170,6 +172,9 @@ while test $i -le $n
             set i (math $i + 1)
         case --no-snapshot
             set snap 0
+            set i (math $i + 1)
+        case --git
+            set git 1
             set i (math $i + 1)
         case --snapshots
             set list 1
@@ -385,9 +390,12 @@ for d in $dotgits $gitdirs
         continue
     end
     test -d $d; or continue
-    # A clone nested in the tree: Codex's sandbox guards the repository's own
-    # .git and no other, and nothing in here has a history of its to write.
-    if test $d != $repo/.git; and not contains -- $d $gitdirs
+    # No history is the jail's to write: you commit, and a command that the
+    # reviewer let out of Codex's sandbox must not be able to lose what was
+    # never pushed. --git opens the repository's own .git and its submodules',
+    # hooks and config excepted. A clone nested in the tree stays shut: Codex's
+    # sandbox guards the repository's own .git and no other.
+    if test $git -eq 0; or begin; test $d != $repo/.git; and not contains -- $d $gitdirs; end
         set -a b --ro-bind $d $d
         continue
     end
@@ -543,6 +551,12 @@ if test $snap -eq 1; and test $run -eq 0
         # a tree of its own in the list.
         set -l files ./(git -C $t ls-files -z -m -o --exclude-standard 2>/dev/null | string split0 | string match -v -r '/$')
         echo (git -C $t rev-parse HEAD 2>/dev/null; or echo -)\t$t >>$kept.heads
+        # With .git open, where every branch was: a deleted or moved one can
+        # be put back while its commits are still in the repository.
+        if test $git -eq 1
+            echo "# $t" >>$kept.refs
+            git -C $t for-each-ref --format='%(objectname) %(refname)' >>$kept.refs 2>/dev/null
+        end
         test (count $files) -gt 0; or continue
         set -l to $kept(string replace -- $repo '' $t)
         mkdir -p $to
@@ -553,6 +567,7 @@ if test $snap -eq 1; and test $run -eq 0
         cd $cwd
     end
     find $kept -depth -type d -empty -delete 2>/dev/null
+    test $git -eq 1; and mkdir -p $kept
     if test -d $kept
         set kept_n (find $kept \( -type f -o -type l \) | count)
     else
@@ -563,7 +578,7 @@ if test $snap -eq 1; and test $run -eq 0
     set -l all (path filter -d -- $snap_base/2*)
     if test (count $all) -gt 20
         for old in $all[1..-21]
-            rm -rf -- $old $old.heads
+            rm -rf -- $old $old.heads $old.refs
         end
     end
 end
@@ -601,7 +616,8 @@ if test $quiet -eq 0
     else
         echo "  nothing else is open: no network for commands, no home, no session" >&2
     end
-    if test -n "$kept"
+    test $git -eq 1; and echo "  open: .git, so that Codex can commit (hooks and config stay shut)" >&2
+    if test $kept_n -gt 0
         echo "  kept: the $kept_n files that are not committed, as they are now (--restore PATH)" >&2
     end
     for big in $too_big
@@ -664,7 +680,7 @@ if test (count $gone) -gt 0
     echo "    codex-jail --restore PATH    puts a file or a directory back" >&2
 end
 test $quiet -eq 1; and exit $code
-if test -n "$kept"
+if test $kept_n -gt 0
     test (count $changed) -gt 0; and echo "$prog: changed since the jail opened, among the files that were not committed: "(count $changed) >&2
     echo "$prog: they are kept as they were, in $kept" >&2
 end

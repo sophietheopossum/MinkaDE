@@ -91,8 +91,7 @@ Two layers, and each does what the other cannot.
 | | |
 |---|---|
 | the repository | read-write, at its real path |
-| `.git/hooks`, `.git/config`, each submodule's, and each submodule's `.git` file | read-only |
-| the whole `.git` of a clone nested in the tree | read-only |
+| every `.git`: the repository's, each submodule's, a nested clone's | read-only. `--git` opens the repository's and its submodules', hooks and config excepted |
 | `.vscode`, `.idea`, `.zed`, `.claude`, `.codex`, `.mcp.json`, at the top of each working tree | read-only where there is one |
 | `/usr`, `/etc` | read-only |
 | `~/.codex` | read-write: Codex's login, sessions and settings |
