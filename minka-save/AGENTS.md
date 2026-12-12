@@ -1,0 +1,13 @@
+# minka-save
+
+Scoped notes for `minka-save/`. The root `AGENTS.md` applies here as well, and says how these files
+are organised.
+
+- **A file is saved whole or not at all with `minka-save`** (`minka-save/`, 4/12/2026; std only).
+  `Save::to(path).keeping(old_permissions).replace(|file| ...)` fills a hidden temporary file
+  beside the target (`.<name>.<pid>-<n>.part`, made no wider than the file it replaces), gives it
+  the old file's permissions, syncs it, renames it and syncs the directory, and removes it when a
+  step fails. `place(fill, put)` leaves the rename to the caller, and `watched` tells a caller's
+  test each step that went through. MinkaConf's settings store (`store.rs`, `replace`) and
+  MinkaShot's shots (`save.rs`, whose default names never replace a shot) save with it. Which
+  file, what a link at the path means and the names stay in each app.
