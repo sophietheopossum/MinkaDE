@@ -528,10 +528,14 @@ set -l kept
 set -l kept_n 0
 set -l too_big
 if test $snap -eq 1; and test $run -eq 0
-    # Named by the time, to the millisecond, so that names sort by age.
-    set kept $snap_base/(date +%Y-%m-%d_%H-%M-%S.%3N)
+    # Named by the second and a count within it, so that names sort by age.
+    # (Not by milliseconds: uutils' `date +%3N` is not zero-padded.)
+    set -l stamp (date +%Y-%m-%d_%H-%M-%S)
+    set -l k 0
+    set kept $snap_base/$stamp.00
     while test -e $kept
-        set kept $snap_base/(date +%Y-%m-%d_%H-%M-%S.%3N)
+        set k (math $k + 1)
+        set kept $snap_base/$stamp.(printf '%02d' $k)
     end
     mkdir -p $kept
     for t in $trees
