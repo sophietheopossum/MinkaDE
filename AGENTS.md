@@ -99,7 +99,7 @@ Each is a git submodule unless marked.
   - a log line: `minka_note::note!`, never `eprintln!`, `log::` or `tracing::` in an app
     (`minka-note/AGENTS.md`);
   - one instance per app, and raising the window that is open: `minka_instance::claim(name)`
-    (`minka-instance/AGENTS.md`);
+    and `Instance::raise_on_launch` (`minka-instance/AGENTS.md`);
   - anything about `~/.config/minka-settings.json` that an app and the compositor's config must
     agree on: `minka-settings` (`minka-settings/AGENTS.md`);
   - a file saved whole or not at all: `minka-save` (`minka-save/AGENTS.md`);

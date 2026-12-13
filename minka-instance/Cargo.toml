@@ -14,3 +14,10 @@ doctest = false
 minka-note = { path = "../minka-note" }
 # Where the runtime directory is (minka-dirs/, beside this one): the lock is made there.
 minka-dirs = { path = "../minka-dirs" }
+# The session's socket, where the compositor is asked to raise the window of an app that was
+# started again (MinkaIPC/, beside this one; `Instance::raise_on_launch`).
+minka-ipc = { package = "MinkaIPC", path = "../MinkaIPC" }
+
+[dev-dependencies]
+# For tests only: MinkaIPC's stand-in compositor (its src/fake.rs), which a raise is tried on.
+minka-ipc = { package = "MinkaIPC", path = "../MinkaIPC", features = ["fake"] }

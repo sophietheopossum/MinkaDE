@@ -4,9 +4,10 @@
 //! The first instance binds `$XDG_RUNTIME_DIR/<name>.lock`, a Unix socket,
 //! and writes `<pid>\n` on every connection before anything else. A second
 //! launch connects, reads a live PID that is not its own, closes, and exits
-//! as a duplicate. The holder hears that close as [`Event::TurnedAway`]
-//! (MinkaMon, MinkaSyu and MinkaConf raise their window on it; the last two
-//! on a thread that does nothing else, [`Instance::on_turned_away`]). A
+//! as a duplicate. The holder hears that close as [`Event::TurnedAway`].
+//! An app with one window raises it then, on a thread that does nothing
+//! else ([`Instance::raise_on_launch`]: MinkaConf, MinkaSyu and the
+//! ledger); MinkaMon reads the events in a loop of its own. A
 //! client with something to ask sends one line after the PID and reads one
 //! line back ([`request`]); the holder sees it as [`Event::Request`] and
 //! answers from whichever thread it likes.
@@ -31,6 +32,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+
+use minka_ipc::raise;
 
 /// How long a launch waits for the holder's PID line: the 1.2 s the older
 /// guards gave a slow holder over two probes. The holder writes it as it
@@ -111,6 +114,35 @@ impl Instance {
             .map(drop)
     }
 
+    /// Raises the app's window for every launch that is turned away from
+    /// now on, until the claim is given up: the whole answer to a second
+    /// launch of an app with one window. `socket` is the session's IPC
+    /// socket, `app` what the app's notes begin with and `app_id` its
+    /// window's app id. A Wayland client cannot activate its own window, so
+    /// the compositor is asked (`minka_ipc::raise`), and a window that is
+    /// in front already is left alone. Each raise waits for the compositor,
+    /// so they are made one after another on a thread of their own, named
+    /// `app`-raise ([`Instance::on_turned_away`]). One that did not bring
+    /// the window up says why in the log.
+    ///
+    /// With no socket there is no session to ask and nothing is started;
+    /// the lock is held all the same. A claim that runs unguarded has no
+    /// events.
+    pub fn raise_on_launch(self, socket: Option<PathBuf>, app: &str, app_id: &str) {
+        let Some(socket) = socket else {
+            return;
+        };
+        let (noted_by, app_id) = (app.to_owned(), app_id.to_owned());
+        let spawned = self.on_turned_away(&format!("{app}-raise"), move || {
+            if let Some(why) = raise_trouble(&socket, &app_id) {
+                minka_note::note!("{noted_by}: {why}");
+            }
+        });
+        if let Err(e) = spawned {
+            minka_note::note!("{app}: a second launch will not raise this window: {e}");
+        }
+    }
+
     fn unguarded() -> Self {
         let (_, events) = sync_channel(0);
         Self {
@@ -118,6 +150,15 @@ impl Instance {
             lock: Lock { held: None },
         }
     }
+}
+
+/// One raise: asks the compositor on `socket` for its windows and, unless
+/// the window with `app_id` is in front already, to activate it. What the
+/// log says if that did not bring the window to the front, and `None` if it
+/// did or had no need to.
+fn raise_trouble(socket: &Path, app_id: &str) -> Option<String> {
+    let raised = raise::raise_at(socket, raise::app_id(app_id), raise::WAIT);
+    raise::trouble(&raised, &format!("app id {app_id}"))
 }
 
 /// A claim apart from its events ([`Instance::lock`]). Dropping it gives
@@ -491,6 +532,7 @@ fn request_at(path: &Path, line: &str, timeout: Duration) -> Result<String, Requ
 #[cfg(test)]
 mod tests {
     use super::*;
+    use minka_ipc::fake::{Fake, assert_raised, raise_session};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// The PID a test holder writes: alive and not this process, as a
@@ -963,6 +1005,69 @@ mod tests {
             .unwrap();
         // No events: the thread ends at once, and the closure with it.
         assert_eq!(told(&heard), Told::Dropped);
+    }
+
+    /// The app id of the window the stand-in sessions hold.
+    const APP_ID: &str = "TestApp";
+
+    /// A stand-in session with the app's window, w7, focused or not.
+    fn session(name: &str, app_id: &str, focused: bool) -> Fake {
+        Fake::new(name, raise_session(app_id, "Test", focused))
+    }
+
+    #[test]
+    fn a_launch_turned_away_raises_the_window_through_the_session() {
+        let dir = Dir::new();
+        let session = session("instance-raise", APP_ID, false);
+        holder(&dir.lock()).raise_on_launch(Some(session.socket.clone()), "test", APP_ID);
+        assert!(is_duplicate(&dir.lock()));
+        assert_raised(&session.wait_for(2), 1, "w7");
+        // The next launch raises it again, on a connection of its own.
+        assert!(is_duplicate(&dir.lock()));
+        assert_raised(&session.wait_for(4)[2..], 2, "w7");
+    }
+
+    #[test]
+    fn a_window_in_front_is_asked_about_and_left_alone() {
+        let dir = Dir::new();
+        let session = session("instance-front", APP_ID, true);
+        holder(&dir.lock()).raise_on_launch(Some(session.socket.clone()), "test", APP_ID);
+        // Two launches, one raise after the other: when the second has
+        // asked, the first has sent all it was going to.
+        assert!(is_duplicate(&dir.lock()));
+        assert!(is_duplicate(&dir.lock()));
+        session.wait_for(2);
+        assert_eq!(session.methods(), ["workspaces.get", "workspaces.get"]);
+    }
+
+    #[test]
+    fn a_raise_that_did_not_bring_the_window_up_says_why() {
+        // No compositor listens on the socket.
+        let dir = Dir::new();
+        let why = raise_trouble(&dir.0.join("shojiwm-test.sock"), APP_ID).unwrap();
+        assert!(
+            why.starts_with("started again, and this window could not be raised: "),
+            "{why}"
+        );
+        // One does, and has no window of this app id.
+        let other = session("instance-absent", "AnotherApp", false);
+        assert_eq!(
+            raise_trouble(&other.socket, APP_ID).as_deref(),
+            Some("started again, and the session has no window of app id TestApp to raise")
+        );
+        assert_eq!(other.methods(), ["workspaces.get"]);
+        // And one that has it, behind another window, brings it up.
+        let ours = session("instance-there", APP_ID, false);
+        assert_eq!(raise_trouble(&ours.socket, APP_ID), None);
+        assert_raised(&ours.received(), 1, "w7");
+    }
+
+    #[test]
+    fn with_no_session_socket_nothing_is_started_and_the_lock_is_held() {
+        let dir = Dir::new();
+        holder(&dir.lock()).raise_on_launch(None, "test", APP_ID);
+        assert!(is_duplicate(&dir.lock()));
+        assert!(is_duplicate(&dir.lock()));
     }
 
     /// Her running shell, read-only: connects to `minkashell.lock`, reads

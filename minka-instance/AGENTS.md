@@ -6,10 +6,12 @@ are organised.
 - **One instance per app with `minka_instance::claim(name)`** (`minka-instance/`, 25/11/2026).
   The holder of `$XDG_RUNTIME_DIR/<name>.lock` writes its PID on every connection, and a second
   launch exits. The holder hears that launch as `Event::TurnedAway`, and
-  `minka_instance::request` sends it one line and reads one back. MinkaConf, MinkaSyu and
-  MinkaMon answer a launch by raising their window through `minka_ipc::raise`
+  `minka_instance::request` sends it one line and reads one back. MinkaConf, MinkaSyu, the
+  ledger and MinkaMon answer a launch by raising their window through `minka_ipc::raise`
   (`MinkaIPC/src/raise.rs`), which has the one rule for "in front": a window that is in front is
-  not activated, since that would minimise it. `Instance::on_turned_away` runs the raise on a
-  thread for MinkaConf and MinkaSyu; MinkaMon keeps its own loop, because on the ScreenPad it
+  not activated, since that would minimise it. An app with one window hands its claim to
+  `Instance::raise_on_launch(socket, app, app_id)` (13/12/2026), which makes each raise on a
+  thread of its own and notes one that did not work: MinkaConf, MinkaSyu's window and the
+  ledger's each had a copy of it. MinkaMon keeps its own loop, because on the ScreenPad it
   lifts its layer instead. What MinkaConf does with its claim once its window has closed is in
   `MinkaConf/AGENTS.md`.
