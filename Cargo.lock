@@ -3151,6 +3151,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "minka-time"
+version = "0.1.0"
+
+[[package]]
 name = "minkaconf"
 version = "0.1.0"
 dependencies = [

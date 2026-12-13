@@ -82,7 +82,7 @@ Each is a git submodule unless marked.
 | `MinkaPKG/` | Arch packaging (PKGBUILDs) for the above. |
 | `xwayland-satellite/` | Patched XWayland bridge. |
 | `shoji-bar-2/` | Retired predecessor shell. |
-| `minka/`, `minka-note/`, `minka-instance/`, `minka-settings/`, `minka-save/` | Not submodules: the one binary and the small crates every app shares. |
+| `minka/`, `minka-note/`, `minka-instance/`, `minka-settings/`, `minka-save/`, `minka-time/` | Not submodules: the one binary and the small crates every app shares. |
 | `packaging/`, `tools/` | Not submodules: what lands under `/usr`, and the services installed by hand. |
 
 ## Working in the tree
@@ -103,6 +103,8 @@ Each is a git submodule unless marked.
   - anything about `~/.config/minka-settings.json` that an app and the compositor's config must
     agree on: `minka-settings` (`minka-settings/AGENTS.md`);
   - a file saved whole or not at all: `minka-save` (`minka-save/AGENTS.md`);
+  - a day counted from a date or back, a month's length, a weekday, a date written `d/M/yyyy`:
+    `minka-time` (`minka-time/AGENTS.md`);
   - the ShojiWM socket, or an app's own core as a child process: `MinkaIPC/AGENTS.md`.
 - **Anything drawn** follows `docs/agents/ui.md`: no literal colours, Proustite's palette, the
   toolkit's Material 3 Expressive widgets before anything hand-drawn, errors in amber, red for
@@ -115,7 +117,7 @@ Each is a git submodule unless marked.
 | The root `Cargo.toml`, `minka/`, a new crate or app, rust-analyzer's project list | `minka/AGENTS.md` |
 | `packaging/`, the minkade package, launchers and the keeper, what the session really runs | `packaging/AGENTS.md` |
 | `tools/`: the GPU watchdog, the sleep guards, the network watch, the jail Codex runs in | `tools/AGENTS.md` |
-| `minka-note/`, `minka-instance/`, `minka-settings/`, `minka-save/` | the `AGENTS.md` in each |
+| `minka-note/`, `minka-instance/`, `minka-settings/`, `minka-save/`, `minka-time/` | the `AGENTS.md` in each |
 | `MinkaIPC/` | `MinkaIPC/AGENTS.md` |
 | `MinkaLedger/`: the core, the new window, the old QML window, throwaway books | `MinkaLedger/AGENTS.md` |
 | `MinkaShell/`, `MinkaMon/`, `MinkaShot/`, `MinkaConf/` | the `AGENTS.md` in each |

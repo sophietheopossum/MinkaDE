@@ -1,0 +1,13 @@
+[package]
+name = "minka-time"
+version = "0.1.0"
+edition = "2024"
+description = "Calendar arithmetic and the d/M/yyyy date form MinkaDE's apps share"
+publish = false
+
+# std only, like minka-note and minka-save, and no clock: the shell's calendar,
+# MinkaSyu's build dates and MinkaThermal's days count with this; what the
+# time is and which zone it is in stay with each app.
+[lib]
+path = "src/lib.rs"
+doctest = false
