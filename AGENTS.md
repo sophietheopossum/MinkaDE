@@ -105,6 +105,8 @@ Each is a git submodule unless marked.
   - a file saved whole or not at all: `minka-save` (`minka-save/AGENTS.md`);
   - a day counted from a date or back, a month's length, a weekday, a date written `d/M/yyyy`:
     `minka-time` (`minka-time/AGENTS.md`);
+  - a program started and left to run (a notification, another app's window):
+    `minka_ipc::child::detach`, which waits for it (`MinkaIPC/AGENTS.md`);
   - the ShojiWM socket, or an app's own core as a child process: `MinkaIPC/AGENTS.md`.
 - **Anything drawn** follows `docs/agents/ui.md`: no literal colours, Proustite's palette, the
   toolkit's Material 3 Expressive widgets before anything hand-drawn, errors in amber, red for

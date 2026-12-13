@@ -3121,6 +3121,8 @@ name = "minka-syu"
 version = "0.6.0"
 dependencies = [
  "minka-note",
+ "minka-save",
+ "minka-time",
  "serde",
  "serde_json",
 ]
@@ -3145,7 +3147,9 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "minka-note",
+ "minka-save",
  "minka-settings",
+ "minka-time",
  "serde",
  "serde_json",
 ]
@@ -3218,7 +3222,9 @@ dependencies = [
  "anti-webui-md3e",
  "minka-instance",
  "minka-note",
+ "minka-save",
  "minka-settings",
+ "minka-time",
  "proustite",
  "serde_json",
  "zbus",
