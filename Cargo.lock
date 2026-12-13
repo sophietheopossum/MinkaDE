@@ -24,6 +24,7 @@ name = "MinkaIPC"
 version = "0.1.0"
 dependencies = [
  "calloop 0.14.5",
+ "minka-dirs",
  "serde_json",
 ]
 
@@ -3099,6 +3100,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "csv",
+ "minka-dirs",
  "minka-note",
  "rrule",
  "rusqlite",
@@ -3125,6 +3127,7 @@ dependencies = [
 name = "minka-syu"
 version = "0.6.0"
 dependencies = [
+ "minka-dirs",
  "minka-note",
  "minka-save",
  "minka-time",
@@ -3139,6 +3142,7 @@ dependencies = [
  "MinkaIPC",
  "anti-webui",
  "anti-webui-md3e",
+ "minka-dirs",
  "minka-instance",
  "minka-note",
  "proustite",
@@ -3151,6 +3155,7 @@ name = "minka-thermal"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "minka-dirs",
  "minka-note",
  "minka-save",
  "minka-settings",
@@ -3187,6 +3192,7 @@ dependencies = [
  "anti-webui",
  "anti-webui-md3e",
  "chrono",
+ "minka-dirs",
  "minka-instance",
  "minka-ledger",
  "minka-note",
@@ -3225,6 +3231,7 @@ dependencies = [
  "MinkaIPC",
  "anti-webui",
  "anti-webui-md3e",
+ "minka-dirs",
  "minka-instance",
  "minka-note",
  "minka-save",
@@ -3243,6 +3250,7 @@ dependencies = [
  "anti-webui",
  "anti-webui-md3e",
  "libc",
+ "minka-dirs",
  "minka-instance",
  "minka-note",
  "minka-save",
