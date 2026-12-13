@@ -3105,6 +3105,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "csv",
+ "minka-cli",
  "minka-dirs",
  "minka-note",
  "rrule",
@@ -3180,6 +3181,7 @@ dependencies = [
  "MinkaIPC",
  "anti-webui",
  "anti-webui-md3e",
+ "minka-cli",
  "minka-instance",
  "minka-note",
  "minka-save",
@@ -3197,6 +3199,7 @@ dependencies = [
  "anti-webui",
  "anti-webui-md3e",
  "chrono",
+ "minka-cli",
  "minka-dirs",
  "minka-instance",
  "minka-ledger",
