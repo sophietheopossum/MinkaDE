@@ -1,0 +1,13 @@
+[package]
+name = "minka-cli"
+version = "0.1.0"
+edition = "2024"
+description = "The pieces of a command line MinkaDE's windowed apps read the same way"
+publish = false
+
+# std only, like minka-note and minka-dirs: MinkaConf's and MinkaLedger's
+# command lines read a flag's value, a file's name and a picture's scale with
+# this. Which flags there are, and the usage, stay with each app.
+[lib]
+path = "src/lib.rs"
+doctest = false

@@ -82,7 +82,7 @@ Each is a git submodule unless marked.
 | `MinkaPKG/` | Arch packaging (PKGBUILDs) for the above. |
 | `xwayland-satellite/` | Patched XWayland bridge. |
 | `shoji-bar-2/` | Retired predecessor shell. |
-| `minka/`, `minka-note/`, `minka-instance/`, `minka-settings/`, `minka-save/`, `minka-time/`, `minka-dirs/` | Not submodules: the one binary and the small crates every app shares. |
+| `minka/`, `minka-note/`, `minka-instance/`, `minka-settings/`, `minka-save/`, `minka-time/`, `minka-dirs/`, `minka-cli/` | Not submodules: the one binary and the small crates every app shares. |
 | `packaging/`, `tools/` | Not submodules: what lands under `/usr`, and the services installed by hand. |
 
 ## Working in the tree
@@ -107,6 +107,8 @@ Each is a git submodule unless marked.
     `minka-time` (`minka-time/AGENTS.md`);
   - where the state, cache, config, data or runtime directory is, or the home: `minka-dirs`,
     never `std::env::var("HOME")` or an `XDG_` variable read in the app (`minka-dirs/AGENTS.md`);
+  - a flag's value, a file's name or a picture's scale read from a command line: `minka-cli`
+    (`minka-cli/AGENTS.md`);
   - a program started and left to run (a notification, another app's window):
     `minka_ipc::child::detach`, which waits for it (`MinkaIPC/AGENTS.md`);
   - the ShojiWM socket, or an app's own core as a child process: `MinkaIPC/AGENTS.md`.
@@ -121,7 +123,7 @@ Each is a git submodule unless marked.
 | The root `Cargo.toml`, `minka/`, a new crate or app, rust-analyzer's project list | `minka/AGENTS.md` |
 | `packaging/`, the minkade package, launchers and the keeper, what the session really runs | `packaging/AGENTS.md` |
 | `tools/`: the GPU watchdog, the sleep guards, the network watch, the jail Codex runs in | `tools/AGENTS.md` |
-| `minka-note/`, `minka-instance/`, `minka-settings/`, `minka-save/`, `minka-time/`, `minka-dirs/` | the `AGENTS.md` in each |
+| `minka-note/`, `minka-instance/`, `minka-settings/`, `minka-save/`, `minka-time/`, `minka-dirs/`, `minka-cli/` | the `AGENTS.md` in each |
 | `MinkaIPC/` | `MinkaIPC/AGENTS.md` |
 | `MinkaLedger/`: the core, the new window, the old QML window, throwaway books | `MinkaLedger/AGENTS.md` |
 | `MinkaShell/`, `MinkaMon/`, `MinkaShot/`, `MinkaConf/` | the `AGENTS.md` in each |

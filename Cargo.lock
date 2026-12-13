@@ -3083,6 +3083,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "minka-cli"
+version = "0.1.0"
+
+[[package]]
 name = "minka-dirs"
 version = "0.1.0"
 
