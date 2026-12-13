@@ -32,6 +32,7 @@ members = [
     "MinkaThermal",
     "Proustite",
     "minka",
+    "minka-dirs",
     "minka-instance",
     "minka-note",
     "minka-save",

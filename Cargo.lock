@@ -3082,9 +3082,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "minka-dirs"
+version = "0.1.0"
+
+[[package]]
 name = "minka-instance"
 version = "0.1.0"
 dependencies = [
+ "minka-dirs",
  "minka-note",
 ]
 

@@ -1,0 +1,13 @@
+[package]
+name = "minka-dirs"
+version = "0.1.0"
+edition = "2024"
+description = "The XDG base directories, worked out one way for every MinkaDE app"
+publish = false
+
+# std only, like minka-note and minka-save: every app that keeps a file under
+# the home directory or the runtime directory asks this where that is. What
+# goes there stays with each app.
+[lib]
+path = "src/lib.rs"
+doctest = false

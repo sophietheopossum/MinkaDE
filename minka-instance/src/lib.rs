@@ -226,9 +226,7 @@ pub fn claim(name: &str) -> Claim {
 }
 
 fn lock_path(name: &str) -> Option<PathBuf> {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(|dir| PathBuf::from(dir).join(format!("{name}.lock")))
+    Some(minka_dirs::runtime_dir()?.join(format!("{name}.lock")))
 }
 
 fn unguarded(name: &str, why: impl fmt::Display) -> Claim {

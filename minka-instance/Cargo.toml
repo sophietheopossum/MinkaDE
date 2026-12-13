@@ -12,3 +12,5 @@ doctest = false
 [dependencies]
 # MinkaDE's log line (minka-note/, beside this one): one write(2) each.
 minka-note = { path = "../minka-note" }
+# Where the runtime directory is (minka-dirs/, beside this one): the lock is made there.
+minka-dirs = { path = "../minka-dirs" }
