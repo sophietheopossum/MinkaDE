@@ -18,6 +18,10 @@ minka-dirs = { path = "../minka-dirs" }
 # started again (MinkaIPC/, beside this one; `Instance::raise_on_launch`).
 minka-ipc = { package = "MinkaIPC", path = "../MinkaIPC" }
 
+[features]
+# For an app's tests: the app in a process of its own that holds its lock (src/harness.rs).
+harness = []
+
 [dev-dependencies]
 # For tests only: MinkaIPC's stand-in compositor (its src/fake.rs), which a raise is tried on.
 minka-ipc = { package = "MinkaIPC", path = "../MinkaIPC", features = ["fake"] }

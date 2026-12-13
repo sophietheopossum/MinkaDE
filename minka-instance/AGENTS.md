@@ -15,3 +15,10 @@ are organised.
   ledger's each had a copy of it. MinkaMon keeps its own loop, because on the ScreenPad it
   lifts its layer instead. What MinkaConf does with its claim once its window has closed is in
   `MinkaConf/AGENTS.md`.
+- **An app's tests of its second launch are written with `minka_instance::harness`** (the
+  `harness` feature, asked for under `[dev-dependencies]`; 13/12/2026). A test cannot hold the
+  lock and be turned away by it in one process, so the test binary is run again for one test of
+  the app's (`again`, which that test answers with `role`). `Holder` is such a child that stays
+  where the window would run, and `launched` runs one to its end. MinkaConf's and the ledger
+  window's `instance.rs` use it. Each gives its children a runtime directory and a home of the
+  test's, so nothing of the session reaches them.

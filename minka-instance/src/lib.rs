@@ -35,6 +35,9 @@ use std::time::{Duration, Instant};
 
 use minka_ipc::raise;
 
+#[cfg(any(test, feature = "harness"))]
+pub mod harness;
+
 /// How long a launch waits for the holder's PID line: the 1.2 s the older
 /// guards gave a slow holder over two probes. The holder writes it as it
 /// accepts, so only a holder swapped out or wedged takes this long.
