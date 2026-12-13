@@ -11,7 +11,9 @@
 //! MinkaConf saves its settings file this way ([`Save::replace`]), and
 //! MinkaShot a shot: [`Save::replace`] for a path that was given, and
 //! [`Save::place`] for a default name, which must not replace an earlier
-//! shot. What is one app's own stays in the app: which file it is, what a
+//! shot. A caller that has the whole file in hand, as MinkaSyu has its state
+//! and the shell its list of tray items, saves it with [`write`]. What is one
+//! app's own stays in the app: which file it is, what a
 //! link at the path means, whether an old file that may not be written is
 //! replaced, and the names a shot may take.
 //!
@@ -147,6 +149,15 @@ impl<'a> Save<'a> {
         }
         saved
     }
+}
+
+/// Saves `bytes` as the file at `path`: [`Save::replace`] for a caller that
+/// has the whole file in hand. As `std::fs::write` is called, and with what
+/// that leaves out: a reader never sees half of it, two writers never share
+/// a temporary file, and the old file stays if the write fails.
+pub fn write(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    use std::io::Write;
+    Save::to(path).replace(|file| file.write_all(bytes.as_ref()))
 }
 
 /// Hands on what a step gave, and tells the watcher the step if it went

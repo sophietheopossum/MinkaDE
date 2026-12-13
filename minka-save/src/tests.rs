@@ -431,6 +431,23 @@ fn a_path_that_names_no_file_is_refused() {
     }
 }
 
+/// `write` is a whole save of the bytes it is given: over a file that is
+/// there or to a new name, with nothing left beside it.
+#[test]
+fn write_saves_the_bytes_whole_and_leaves_nothing_beside_them() {
+    let s = Scratch::new("write");
+    let path = s.file("state.json", b"old and longer");
+    write(&path, "new").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"new");
+    write(&s.0.join("list"), b"a\tb\n").unwrap();
+    assert_eq!(std::fs::read(s.0.join("list")).unwrap(), b"a\tb\n");
+    assert_eq!(s.names(), ["list", "state.json"]);
+
+    // A directory that is not there: an error, and nothing is made.
+    assert!(write(&s.0.join("absent/state.json"), "new").is_err());
+    assert_eq!(s.names(), ["list", "state.json"]);
+}
+
 /// A link at the path is not followed: the file takes the link's place, and
 /// the file the link led to is as it was. (The apps save to where the link
 /// leads, each by its own rule.)
