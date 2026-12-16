@@ -89,6 +89,8 @@ Environment:
   CODEX_JAIL_MEM_MAX   memory where it is stopped       (default 8G)
   CODEX_JAIL_MEM_SWAP  swap it may use                  (default 2G)
   CODEX_JAIL_JOBS      CARGO_BUILD_JOBS inside          (default 2)
+  CODEX_JAIL_NET       same as --net                     (default 0)
+  CODEX_JAIL_KACHE     same as --kache                  (default 0)
 
 For work on the machine itself (systemctl, packages), use codex-host."
 end
@@ -129,6 +131,8 @@ set -l review auto
 set -l git 0
 set -l list 0
 set -l restore 0
+set -q CODEX_JAIL_NET; and set net $CODEX_JAIL_NET
+set -q CODEX_JAIL_KACHE; and set kache $CODEX_JAIL_KACHE
 set -l from ""
 set -l print 0
 set -l rest
