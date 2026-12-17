@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the Arch Floorp package from the committed HEADs of the MinkaDE
-# floorp/* clones. The PKGBUILD's normal upstream-tarball mode is unchanged.
+# floorp/* clones. The normal PKGBUILD also includes local Floorp UI edits.
 set -euo pipefail
 
 check_only=false
