@@ -140,6 +140,13 @@ The jail is a second layer, not a ban. There are three ways through, from light 
    | the network for every command, without asking | `--net` |
    | `/sys`, the logs, the package database | `--inspect-host` |
 
+   For a path you keep needing — another agent's session log to catch up on, say — you do
+   not have to type `--ro` every time: put it in `~/.config/codex-jail/ro`, one per line
+   (blank lines and `#` comments are skipped, globs expand), or point `CODEX_JAIL_RO_FILE` at
+   another file. The same rules as `--ro` apply, never-mounted included, and a line that
+   matches nothing is said on stderr. Name the one file rather than a whole history
+   directory: everything mounted becomes context the model reads.
+
    With `--git`, where every branch was is written beside the copy of uncommitted files first
    (a `.refs` file), so a branch that was deleted or moved can be put back.
 3. **`codex-host`**, for work on the machine itself: packages, services, your session. No jail,

@@ -81,6 +81,22 @@ case $out in *'approval_policy="on-request"'*'approvals_reviewer="user"'*) ok "-
 out=$("$JAIL" --no-limit --no-escalation --print 2>&1)
 case $out in *approvals_reviewer=*) bad "--no-escalation: nobody answers";; *'approval_policy="never"'*) ok "--no-escalation: nobody answers";; *) bad "--no-escalation: nobody answers";; esac
 
+echo "the standing read-only file (CODEX_JAIL_RO_FILE)"
+mkdir -p "$T/ro-src"; touch "$T/ro-src/a.jsonl" "$T/ro-src/b.jsonl"
+printf '# a comment\n\n%s\n' "$T/ro-src/*.jsonl" > "$T/rofile"
+out=$(CODEX_JAIL_RO_FILE="$T/rofile" "$JAIL" --no-limit --print 2>&1)
+n=$(printf '%s' "$out" | grep -o -- "--ro-bind $T/ro-src/.\.jsonl" | wc -l)
+[ "$n" = 2 ] && ok "the ro file's globs are mounted read-only, comments skipped" || bad "the ro file's globs are mounted read-only, comments skipped" "$n mounts"
+out=$(CODEX_JAIL_RO_FILE="$T/rofile-missing" "$JAIL" --no-limit --print 2>&1)
+case $out in *"$T/ro-src"*) bad "a missing ro file is ignored" "mounted something";; *) ok "a missing ro file is ignored";; esac
+out=$(CODEX_JAIL_RO_FILE=/dev/null "$JAIL" --no-limit --print 2>&1)
+case $out in *"$T/ro-src"*) bad "an empty ro file mounts nothing" "mounted something";; *) ok "an empty ro file mounts nothing";; esac
+printf '%s\n' "$HOME/.ssh" > "$T/rofile-bad"
+expect "a never-mounted path in the ro file is refused" 2 "never mounted" env CODEX_JAIL_RO_FILE="$T/rofile-bad" "$JAIL" --no-limit --print
+printf '%s\n' "$T/ro-src/no-such-*.jsonl" > "$T/rofile-stale"
+out=$(CODEX_JAIL_RO_FILE="$T/rofile-stale" "$JAIL" --no-limit --print 2>&1)
+case $out in *"nothing matches"*) ok "a stale glob in the ro file is said, not silent";; *) bad "a stale glob in the ro file is said, not silent" "$(printf '%s' "$out" | tail -1)";; esac
+
 echo "inside the jail"
 in_jail "the project is there and writable" "hello" 'cat file.txt && touch made-inside && rm made-inside'
 in_jail "the rest of home is not"   "gone" "test -e '$T/outside/secret' && echo there || echo gone"

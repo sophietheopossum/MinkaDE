@@ -91,6 +91,8 @@ Environment:
   CODEX_JAIL_JOBS      CARGO_BUILD_JOBS inside          (default 2)
   CODEX_JAIL_NET       same as --net                     (default 0)
   CODEX_JAIL_KACHE     same as --kache                  (default 0)
+  CODEX_JAIL_RO_FILE   file of extra --ro paths, one per line, globs allowed
+                       (default ~/.config/codex-jail/ro, if it exists)
 
 For work on the machine itself (systemctl, packages), use codex-host."
 end
@@ -239,6 +241,23 @@ if test $codex -eq 1
         switch $a
             case --dangerously-bypass-approvals-and-sandbox --yolo --dangerously-bypass-hook-trust --remote '--remote=*' --cloud '*danger-full-access*'
                 die "$a is not for a jailed session (codex-host is the way to work on the host)"
+        end
+    end
+    # Standing read-only paths, one per line, from a file of yours: session
+    # logs you want the jail to read without passing --ro every time. Blank
+    # lines and # comments are skipped and globs expand. The same rules as
+    # --ro apply, never-mounted included.
+    set -l rofile $home/.config/codex-jail/ro
+    set -q CODEX_JAIL_RO_FILE; and set rofile $CODEX_JAIL_RO_FILE
+    if test -f $rofile
+        for line in (string match -rv '^[[:space:]]*(#|$)' -- (cat $rofile))
+            set -l expanded (eval "printf '%s\n' $line")
+            if test (count $expanded) -eq 0
+                echo "codex-jail: $rofile: nothing matches: $line" >&2
+            end
+            for p in $expanded
+                set -a ro $p
+            end
         end
     end
 end
