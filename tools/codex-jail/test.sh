@@ -97,6 +97,24 @@ printf '%s\n' "$T/ro-src/no-such-*.jsonl" > "$T/rofile-stale"
 out=$(CODEX_JAIL_RO_FILE="$T/rofile-stale" "$JAIL" --no-limit --print 2>&1)
 case $out in *"nothing matches"*) ok "a stale glob in the ro file is said, not silent";; *) bad "a stale glob in the ro file is said, not silent" "$(printf '%s' "$out" | tail -1)";; esac
 
+echo "--sign (PGP signing in the jail)"
+out=$("$JAIL" --sign --no-limit --print 2>&1)
+case $out in *"--ro-bind $HOME/.gnupg/public-keys.d"*) ok "--sign mounts the public keybox read-only";; *) bad "--sign mounts the public keybox read-only" "missing";; esac
+case $out in *private-keys*) bad "--sign never mounts private key files" "in the command";; *) ok "--sign never mounts private key files";; esac
+case $out in *"--setenv GNUPGHOME $HOME/.gnupg"*) ok "--sign sets GNUPGHOME after --clearenv";; *) bad "--sign sets GNUPGHOME after --clearenv" "missing";; esac
+case $out in *"--bind /run/user/"*"/gnupg /run/user/"*"/gnupg"*) ok "--sign binds the gpg-agent socket dir";; *) bad "--sign binds the gpg-agent socket dir" "missing";; esac
+out=$("$JAIL" --no-limit --print 2>&1)
+case $out in *GNUPGHOME*) bad "without --sign there is no GNUPGHOME" "present";; *) ok "without --sign there is no GNUPGHOME";; esac
+expect "--ro ~/.gnupg is refused even with --sign" 2 "never mounted" "$JAIL" --sign --ro "$HOME/.gnupg" --no-limit --print
+if command -v gpg >/dev/null && [ -d "$HOME/.gnupg" ] && [ -S /run/user/$UID/gnupg/S.gpg-agent ]; then
+  in_jail "--sign: GNUPGHOME is set inside" "$HOME/.gnupg" 'echo $GNUPGHOME' --sign
+  in_jail "--sign: the private key files are not mounted" "shut" '[ -e "$GNUPGHOME/private-keys-v1.d" ] && echo leaked || echo shut' --sign
+  in_jail "--sign: the public keyring answers through keyboxd" "yes" 'gpg --list-keys --with-colons 2>/dev/null | grep -q ^pub && echo yes || echo no' --sign
+  in_jail "--sign: the agent holds the signing key" "yes" 'gpg-connect-agent "keyinfo --list" /bye 2>/dev/null | grep -q ^S && echo yes || echo no' --sign
+else
+  echo "  (no gpg keyring here: the in-jail --sign checks are skipped)"
+fi
+
 echo "inside the jail"
 in_jail "the project is there and writable" "hello" 'cat file.txt && touch made-inside && rm made-inside'
 in_jail "the rest of home is not"   "gone" "test -e '$T/outside/secret' && echo there || echo gone"

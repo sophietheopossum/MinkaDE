@@ -61,6 +61,14 @@ Jail options, before any Codex argument:
                    its sandbox
   --no-escalation  no command leaves its sandbox, whatever it asks
   --git            let the jail write .git, so that Codex can commit
+  --sign           with --git: mount the public keybox, the gpg-agent socket
+                   and ~/.gitconfig, so commits can be PGP-signed in the jail
+                   (the private key files are never mounted; the host's
+                   gpg-agent signs through its socket)
+  --sign           with --git: mount the public keybox, the gpg-agent socket
+                   and ~/.gitconfig, so commits can be PGP-signed in the jail
+                   (the private key files are never mounted; the host's
+                   gpg-agent signs through its socket)
   --kache          share the host's kache build cache (off: no rustc wrapper)
   --no-limit       do not put the jail in a memory-capped systemd scope
   --shell          start a shell in the jail instead of Codex (jail only,
@@ -82,7 +90,8 @@ Jail options, before any Codex argument:
   -h, --help       this text (for Codex's own: codex-jail -- --help)
 
 Never mounted, whatever is asked: /, your home as a whole, and
-$never_mount.
+$never_mount. (--sign is the one exception: it mounts the public keybox
+and the gpg-agent socket, never private-keys-v1.d.)
 
 Environment:
   CODEX_JAIL_MEM_HIGH  memory where the jail is slowed  (default 5G)
@@ -131,6 +140,7 @@ set -l quiet 0
 set -l snap 1
 set -l review auto
 set -l git 0
+set -l sign 0
 set -l list 0
 set -l restore 0
 set -q CODEX_JAIL_NET; and set net $CODEX_JAIL_NET
@@ -197,6 +207,9 @@ while test $i -le $n
             set i (math $i + 1)
         case --git
             set git 1
+            set i (math $i + 1)
+        case --sign
+            set sign 1
             set i (math $i + 1)
         case --snapshots
             set list 1
@@ -488,6 +501,33 @@ end
 for p in $rw_paths
     set -a b --bind $p $p
 end
+
+# --sign: PGP signing in the jail. The private key files are never mounted;
+# signing goes through the host's gpg-agent socket, so what enters the jail
+# is the public keybox, the socket directory, and ~/.gitconfig (signingKey,
+# gpgSign) read-only. Anything in the jail can then sign as you: that is what
+# the flag means, and why it is opt-in per launch.
+if test $sign -eq 1
+    test -d $home/.gnupg; or die "--sign: there is no $home/.gnupg"
+    set -a b --perms 0700 --dir $home/.gnupg
+    for f in public-keys.d pubring.kbx trustdb.gpg common.conf gpg.conf keyboxd.conf
+        test -e $home/.gnupg/$f; and set -a b --ro-bind $home/.gnupg/$f $home/.gnupg/$f
+    end
+    set -l sockdir (gpgconf --list-dirs socketdir 2>/dev/null)
+    set -l sock (gpgconf --list-dirs agent-socket 2>/dev/null)
+    if test -z "$sockdir"; or test -z "$sock"; or not test -e "$sock"
+        die "--sign: no gpg-agent socket; is gpg-agent running?"
+    end
+    if is_inside $sockdir $home
+        # the socket dir is in the home: mount it inside the jail's own .gnupg
+        set -a b --bind $sockdir $home/.gnupg/(path basename -- $sockdir)
+    else
+        # the usual /run/user/UID/gnupg: mount it at the same path
+        set -a b --perms 0700 --dir /run/user/$uid/(path basename -- $sockdir)
+        set -a b --bind $sockdir /run/user/$uid/(path basename -- $sockdir)
+    end
+    test -e $home/.gitconfig; and set -a b --ro-bind $home/.gitconfig $home/.gitconfig
+end
 if test $inspect -eq 1
     set -a b --ro-bind /sys /sys --ro-bind /var/log /var/log
     test -d /var/lib/pacman; and set -a b --ro-bind /var/lib/pacman /var/lib/pacman
@@ -528,6 +568,7 @@ end
 for v in $kept
     set -q $v; and set -a b --setenv $v $$v
 end
+test $sign -eq 1; and set -a b --setenv GNUPGHOME $home/.gnupg
 # rio is not in codex's terminal list, but it speaks the kitty graphics
 # protocol: present as kitty so the pet's images render. Outside the jail
 # the fish function `codex` does the same.
@@ -577,7 +618,7 @@ else
     test $git -eq 1; and set commits "git hooks and git config (you may commit when asked to)"
     # For the model, so that a wall reads as a wall and not as a puzzle. It is
     # no part of the jail: nothing here depends on its being heeded.
-    set -l note "You are running inside codex-jail, a jail around this repository that the user started on purpose. Your commands run in a sandbox with no network. $asking No request gives what the jail does not hold: files outside the repository, the user's home and session, $commits, editor and agent settings (.vscode, .claude and the like), and crates that are not already downloaded. If the task truly needs one of these, do not look for a way around it: finish what you can, then tell the user exactly what is needed. They can reopen this conversation with more open, for example codex-jail --rw PATH -- resume --last (also --ro PATH, --git, --inspect-host), or use codex-host for work on the machine itself. Files that are untracked or not committed belong to the user or to another agent: do not delete or overwrite them unless asked."
+    set -l note "You are running inside codex-jail, a jail around this repository that the user started on purpose. Your commands run in a sandbox with no network. $asking No request gives what the jail does not hold: files outside the repository, the user's home and session, $commits, editor and agent settings (.vscode, .claude and the like), and crates that are not already downloaded. If the task truly needs one of these, do not look for a way around it: finish what you can, then tell the user exactly what is needed. They can reopen this conversation with more open, for example codex-jail --rw PATH -- resume --last (also --ro PATH, --git, --sign, --inspect-host), or use codex-host for work on the machine itself. Files that are untracked or not committed belong to the user or to another agent: do not delete or overwrite them unless asked."
     # Hooks are off: yours call programs in your home, which is not here, and
     # Codex would stop at every start to ask whether to trust them.
     set inner codex --no-daemon \

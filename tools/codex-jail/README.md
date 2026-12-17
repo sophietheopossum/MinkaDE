@@ -135,6 +135,7 @@ The jail is a second layer, not a ban. There are three ways through, from light 
    | it needs | start again with |
    |---|---|
    | to commit | `codex-jail --git -- resume --last` |
+   | to commit PGP-signed | `codex-jail --git --sign -- resume --last` |
    | a file or a directory outside the repository | `--rw PATH`, or `--ro PATH` |
    | to change `.vscode`, `.claude` and the like | `--rw .vscode` |
    | the network for every command, without asking | `--net` |
@@ -146,6 +147,12 @@ The jail is a second layer, not a ban. There are three ways through, from light 
    another file. The same rules as `--ro` apply, never-mounted included, and a line that
    matches nothing is said on stderr. Name the one file rather than a whole history
    directory: everything mounted becomes context the model reads.
+
+   `--sign` is the one way `~/.gnupg` ever enters the jail: it mounts only the public
+   keybox (`public-keys.d`), the gpg config, `~/.gitconfig` read-only, and the host's
+   gpg-agent socket dir. The private key files (`private-keys-v1.d`) are never mounted —
+   signing happens through the agent socket, so the key material cannot be copied out,
+   but anything in the jail *can* sign as you. That is why it is opt-in per launch.
 
    With `--git`, where every branch was is written beside the copy of uncommitted files first
    (a `.refs` file), so a branch that was deleted or moved can be put back.
