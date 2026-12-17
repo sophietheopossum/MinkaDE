@@ -94,7 +94,7 @@ Two layers, and each does what the other cannot.
 | every `.git`: the repository's, each submodule's, a nested clone's | read-only. `--git` opens the repository's and its submodules', hooks and config excepted |
 | `.vscode`, `.idea`, `.zed`, `.claude`, `.codex`, `.mcp.json`, at the top of each working tree | read-only where there is one |
 | `/usr`, `/etc` | read-only |
-| `~/.codex` | read-write for Codex's login, sessions and databases; read-only for its settings, hooks, plugins and skills |
+| `~/.codex` | read-write for Codex's login, sessions, databases and `config.toml` (the model choice is data); read-only for hooks, plugins, skills, rules, prompts |
 | `~/.cargo` | read-only, at its real path, so cargo's records in `target/` match your own builds |
 | `~/.cache` | a directory of the jail's own (`~/.cache/codex-jail/cache` outside), kept between runs |
 | the rest of your home | not there |
