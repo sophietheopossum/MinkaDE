@@ -10,6 +10,8 @@
 # ra-jail's when there is no rust-analyzer: those build a two-crate workspace
 # whose build script and proc macro look for ways out of the jail.
 set -u
+CODEX_JAIL_NET=0 CODEX_JAIL_KACHE=0
+export CODEX_JAIL_NET CODEX_JAIL_KACHE
 here=$(cd "$(dirname "$0")" && pwd)
 JAIL=${JAIL:-$here/codex-jail}
 HOST=${HOST:-$here/codex-host}
@@ -90,7 +92,7 @@ in_jail "/usr cannot be written"    "ro" 'touch /usr/probe 2>/dev/null && echo r
 # The jail, not only Codex's sandbox inside it: a command the reviewer let out is still in here.
 in_jail "the jail cannot write .git" "ro" 'touch .git/probe 2>/dev/null && echo rw || echo ro'
 in_jail "--git: the jail can write .git, and still not its hooks" "rw ro" 'touch .git/probe 2>/dev/null && rm .git/probe && printf "rw " || printf "ro "; touch .git/hooks/probe 2>/dev/null && echo rw || echo ro' --git
-in_jail "Codex's settings, hooks and plugins cannot be written" "ro" 'for f in config.toml hooks.json plugins skills; do [ -e ~/.codex/$f ] && [ -w ~/.codex/$f ] && echo "rw $f"; done | grep -q . && echo rw || echo ro'
+in_jail "config.toml is writable (model choice), hooks/plugins/skills are not" "rw config.toml" 'for f in config.toml hooks.json plugins skills; do [ -e ~/.codex/$f ] && [ -w ~/.codex/$f ] && echo "rw $f"; done; true'
 in_jail "Codex can still write its sessions" "rw" 'd=$(mktemp -d ~/.codex/probe.XXXXXX 2>/dev/null) && rmdir "$d" && echo rw || echo ro'
 in_jail "git hooks cannot be written" "ro" 'touch .git/hooks/probe 2>/dev/null && echo rw || echo ro'
 in_jail "git config cannot be written" "ro" '(echo x >> .git/config) 2>/dev/null && echo rw || echo ro'

@@ -389,12 +389,13 @@ if test $run -eq 0
     end
 end
 
-# What a Codex outside the jail would run or obey later: its settings, its
-# hooks, its plugins and skills. A session does not write them (it writes its
-# sessions, logs and databases), so they are read-only in here, and a command
-# let out of the sandbox cannot leave something for the next Codex to run.
+# What a Codex outside the jail would run or obey later: its hooks, plugins
+# and skills. A session does not write those (it writes its sessions, logs and
+# databases), so they are read-only in here, and a command let out of the
+# sandbox cannot leave something for the next Codex to run. config.toml stays
+# writable on purpose: the model choice in it is data, not code.
 # One of these that was not there before is reported when the jail closes.
-set -l codex_obeyed config.toml hooks.json plugins skills packages rules prompts AGENTS.md
+set -l codex_obeyed hooks.json plugins skills packages rules prompts AGENTS.md
 set -l codex_had
 if test $run -eq 0
     for name in $codex_obeyed
