@@ -100,7 +100,7 @@ Two layers, and each does what the other cannot.
 | the rest of your home | not there |
 | `/tmp`, `/run`, `/var` | empty and in memory; `/tmp` holds up to 4 GB |
 | your session: Wayland, D-Bus, the compositor's socket, the SSH agent | not there |
-| your environment | cleared, but for the terminal, the locale and an OpenAI key if one is set |
+| your environment | cleared, but for the terminal, the locale and an OpenAI key if one is set; from rio, `TERM_PROGRAM`/`KITTY_WINDOW_ID` say kitty, so the pet renders (rio speaks the kitty graphics protocol) |
 | other processes | not visible |
 | the network | **there**, because Codex needs it to reach its model |
 

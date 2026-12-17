@@ -181,6 +181,13 @@ case $out in *--unshare-net*) ok "--offline unshares the network";; *) bad "--of
 [ -z "$("$JAIL" --run --quiet --no-limit -- /usr/bin/true 2>&1)" ] && ok "--quiet says nothing" || bad "--quiet says nothing"
 # lspmux is a service: what it starts has a HOME and a PATH and little else.
 says "it starts with a service's environment (no TERM, no USER)" "dumb $USER" env -i HOME="$HOME" PATH=/usr/bin "$JAIL" --run --quiet --no-limit -- /usr/bin/bash -c 'echo "$TERM $USER"'
+# rio speaks the kitty graphics protocol: in codex mode the jail says kitty, so the pet renders.
+out=$(env -u KITTY_WINDOW_ID TERM_PROGRAM=rio PATH=/usr/bin "$JAIL" --no-limit --print 2>&1)
+case "$out" in *"--setenv TERM_PROGRAM kitty"*"--setenv KITTY_WINDOW_ID 1"*) ok "from rio, codex is told it is in kitty (pets render)";; *) bad "from rio, codex is told it is in kitty (pets render)" "$(printf '%s' "$out" | tail -1)";; esac
+out=$(env TERM_PROGRAM=kitty KITTY_WINDOW_ID=7 PATH=/usr/bin "$JAIL" --no-limit --print 2>&1)
+case "$out" in *"--setenv TERM_PROGRAM kitty"*"--setenv KITTY_WINDOW_ID 7"*) ok "a real kitty's variables pass through untouched";; *) bad "a real kitty's variables pass through untouched" "$(printf '%s' "$out" | tail -1)";; esac
+out=$(env -i TERM_PROGRAM=rio PATH=/usr/bin "$JAIL" --run --no-limit --print 2>&1)
+case "$out" in *KITTY_WINDOW_ID*) bad "--run does not fake kitty" "$(printf '%s' "$out" | tail -1)";; *) ok "--run does not fake kitty";; esac
 ( cd sub && says "from a submodule, the jail is the submodule" "gone" "$JAIL" --run --no-limit -- /usr/bin/bash -c 'test -e ../file.txt && echo there || echo gone' )
 ( cd sub && says "--superproject: the jail is the outermost repository" "hello" "$JAIL" --run --superproject --no-limit -- /usr/bin/bash -c 'cat ../file.txt' )
 

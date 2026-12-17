@@ -504,10 +504,18 @@ if test $run -eq 1
     set -a kept RUST_BACKTRACE RA_LOG RA_PROFILE
 else
     set -a b --setenv CODEX_HOME $codex_home --setenv CARGO_BUILD_JOBS $jobs
-    set -a kept OPENAI_API_KEY OPENAI_BASE_URL
+    set -a kept OPENAI_API_KEY OPENAI_BASE_URL TERM_PROGRAM KITTY_WINDOW_ID
 end
 for v in $kept
     set -q $v; and set -a b --setenv $v $$v
+end
+# rio is not in codex's terminal list, but it speaks the kitty graphics
+# protocol: present as kitty so the pet's images render. Outside the jail
+# the fish function `codex` does the same.
+set -l kwid ""
+set -q KITTY_WINDOW_ID; and set kwid $KITTY_WINDOW_ID
+if test $run -eq 0; and test $shell -eq 0; and test "$TERM_PROGRAM" = rio; and test -z "$kwid"
+    set -a b --setenv TERM_PROGRAM kitty --setenv KITTY_WINDOW_ID 1
 end
 # Nothing to download with, and cargo's home is read-only: cargo is told, so
 # it says which crate is missing and does not wait on a name lookup.
