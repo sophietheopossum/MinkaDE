@@ -13,6 +13,8 @@ uses it. Her rule: "if something can be deduplicated, i probably want it".
   and `minka/src/main.rs` links them with the compositor (`shojiwm_minka`, a library crate in
   ShojiWM that builds the config example's files), the portal backend and xwayland-satellite.
   ShojiWM's built-in satellite is patched to the submodule too, so there is one satellite.
+  Only the submodule's `main` has the `cli` module minka calls: with a PR branch checked out
+  there, minka does not compile.
   Each process is one app, picked by the name it was started as: `/usr/bin/shoji_wm`,
   `/usr/bin/minkashell` and the rest are links to `/usr/bin/minka`. `minka <name> [args]` runs
   an app for a caller that cannot set argv[0] (a terminal, `/proc/self/exe`), and anything else
