@@ -127,12 +127,12 @@ env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$HOME/.cache/claude-builds/xdg-test \
 
 ### Before syncing ShojiWM with upstream
 
-- **Upstream commit `83e1127e` (part of PR #221) looks like it can freeze the whole compositor.**
-  It makes the keyboard-focus hook read the pointer while smithay still holds the pointer's lock.
-  Likely trigger: open a menu in Floorp or a Qt or GTK app, press any key while it is open, then
-  close it with the mouse. Found by reading the code on 17/11/2026 and checked in three passes;
-  nobody has reproduced it. `main` does not have this code, and a rebase or merge brings it in
-  without a conflict. Patch or drop that commit before syncing. bea4dev has not been told.
+- **Keep our fix for the menu freeze when merging.** Upstream commit `83e1127e` (part of PR #221),
+  which `main` has, makes the keyboard-focus hook read the pointer while smithay still holds the
+  pointer's lock, so an app that closes its own menu could freeze the whole compositor. `ed9b7271`
+  (19/11/2026) fixes it here by waiting for an idle callback before a pointer lock is taken back.
+  Upstream still has the unfixed code (e267bd14, 25/12/2026), and bea4dev has not been told. Found
+  by reading; nobody has reproduced it.
 - **A plain rebase drops merge commits.** `acce509d` (the shoji-island merge of 5/11/2026) holds
   hand-made conflict resolutions in `handlers/compositor.rs` and `input.rs`.
 - **The running compositor reads shaders and icons from this checkout**, and upstream moved some
