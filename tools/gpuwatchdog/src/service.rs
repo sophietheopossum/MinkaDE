@@ -1083,13 +1083,7 @@ mod tests {
             "{local:?}"
         );
         assert!(local.utc_offset.abs() <= 16 * 3600, "{local:?}");
-        // Days since 1970 of a date (the inverse of the fake's own clock).
-        let (year, month) = (i64::from(local.year), i64::from(local.month));
-        let year = if month <= 2 { year - 1 } else { year };
-        let era = year.div_euclid(400);
-        let of_era = year.rem_euclid(400);
-        let of_year = (153 * ((month + 9) % 12) + 2) / 5 + i64::from(local.day) - 1;
-        let days = era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468;
+        let days = minka_time::days_from_civil(i64::from(local.year), local.month, local.day);
         let seconds = days * 86_400
             + i64::from(local.hour) * 3600
             + i64::from(local.minute) * 60

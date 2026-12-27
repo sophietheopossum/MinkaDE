@@ -14,3 +14,8 @@ doctest = false
 
 [dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+# The dates of the tests' clock (src/tests/support.rs) and the check of the real one
+# (src/service.rs). The service itself needs no calendar.
+minka-time = { path = "../../minka-time" }
