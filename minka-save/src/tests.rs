@@ -5,6 +5,7 @@ use super::*;
 use std::cell::RefCell;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
+use std::time::{Duration, SystemTime};
 
 /// A directory of its own for one test, removed when the test is done. It is
 /// named after the process and the test.
@@ -464,4 +465,48 @@ fn a_link_at_the_path_is_replaced_not_followed() {
     assert_eq!(std::fs::read(&link).unwrap(), b"new");
     assert_eq!(std::fs::read(&real).unwrap(), b"old");
     assert_eq!(s.names(), ["link.json", "real.json"]);
+}
+
+#[test]
+fn a_followed_file_is_read_at_the_first_look_and_then_once_for_each_change() {
+    let dir = Scratch::new("followed");
+    let path = dir.file("settings.json", b"1");
+    let followed = Followed::new(Some(path.clone()));
+    assert!(followed.changed(), "the first look");
+    assert!(!followed.changed());
+    // Times of its own, so that the test does not hang on how fine the file
+    // system's clock is. An older file is another file too.
+    for seconds in [2_000, 1_000] {
+        let written = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(written)
+            .unwrap();
+        assert!(followed.changed(), "written at {seconds}");
+        assert!(!followed.changed());
+    }
+    write(&path, "2").unwrap();
+    assert!(followed.changed(), "saved whole");
+    assert!(!followed.changed());
+}
+
+#[test]
+fn a_followed_file_that_is_not_there_is_told_of_once() {
+    let dir = Scratch::new("followed-gone");
+    let path = dir.0.join("settings.json");
+    let followed = Followed::new(Some(path.clone()));
+    assert!(
+        followed.changed(),
+        "the first look, though there is no file"
+    );
+    assert!(!followed.changed());
+    std::fs::write(&path, "1").unwrap();
+    assert!(followed.changed(), "it came");
+    std::fs::remove_file(&path).unwrap();
+    assert!(followed.changed(), "it went");
+    assert!(!followed.changed());
+    // Nowhere to look: nothing to read, not even once.
+    assert!(!Followed::new(None).changed());
 }

@@ -102,7 +102,8 @@ Each is a git submodule unless marked.
     and `Instance::raise_on_launch` (`minka-instance/AGENTS.md`);
   - anything about `~/.config/minka-settings.json` that an app and the compositor's config must
     agree on: `minka-settings` (`minka-settings/AGENTS.md`);
-  - a file saved whole or not at all: `minka-save` (`minka-save/AGENTS.md`);
+  - a file saved whole or not at all, or one that is read again once it has changed:
+    `minka-save` (`minka-save/AGENTS.md`);
   - a day counted from a date or back, a month's length, a weekday, a date written `d/M/yyyy`:
     `minka-time` (`minka-time/AGENTS.md`);
   - where the state, cache, config, data or runtime directory is, or the home: `minka-dirs`,

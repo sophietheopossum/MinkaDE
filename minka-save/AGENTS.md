@@ -19,3 +19,8 @@ are organised.
   writers at once would have shared. MinkaSyu's `run::write_result` still writes its own
   `.json.part`: `prune_runs` counts a run's files by the name before the first dot, and a
   hidden temporary file has none.
+- **A file another app saves is followed with `minka_save::Followed`** (27/12/2026):
+  `Followed::new(path)` once, then `changed()` at each poll, and read the file after it says so.
+  The first look is always a change, and a file that is not there is one state, told once. The
+  shell (settings and MinkaSyu's state), MinkaMon and MinkaThermal's service poll the settings
+  through it.

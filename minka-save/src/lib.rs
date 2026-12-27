@@ -17,8 +17,16 @@
 //! link at the path means, whether an old file that may not be written is
 //! replaced, and the names a shot may take.
 //!
+//! An app that reads what another one saves (the shell and MinkaMon read
+//! MinkaConf's settings) looks at the file now and then, and reads it when
+//! [`Followed`] says it has changed.
+//!
 //! std only. Nothing is logged: every failure is the `io::Error` the caller
 //! gets.
+
+mod followed;
+
+pub use followed::Followed;
 
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions, Permissions};
