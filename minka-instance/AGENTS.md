@@ -12,8 +12,9 @@ are organised.
   not activated, since that would minimise it. An app with one window hands its claim to
   `Instance::raise_on_launch(socket, app, app_id)` (13/12/2026), which makes each raise on a
   thread of its own and notes one that did not work: MinkaConf, MinkaSyu's window and the
-  ledger's each had a copy of it. MinkaMon keeps its own loop, because on the ScreenPad it
-  lifts its layer instead. What MinkaConf does with its claim once its window has closed is in
+  ledger's each had a copy of it. MinkaMon has its own answer (`Instance::on_turned_away` into a
+  `ui_channel`, `answer_launches` in its `state.rs`), because on the ScreenPad it lifts its layer
+  instead. What MinkaConf does with its claim once its window has closed is in
   `MinkaConf/AGENTS.md`.
 - **An app's tests of its second launch are written with `minka_instance::harness`** (the
   `harness` feature, asked for under `[dev-dependencies]`; 13/12/2026). A test cannot hold the

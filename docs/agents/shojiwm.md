@@ -91,8 +91,9 @@ env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$HOME/.cache/claude-builds/xdg-test \
   `ui_channel`, so each is handled as it arrives, before the next frame, and none of them polls
   (her "please do not use the 250ms model", 4/12/2026). The shell and MinkaMon make that channel
   in their root (`start_services`), so it outlives every layer and window; their service timers
-  (250 ms, 200 ms) keep what is periodic, MinkaMon's `workspaces.get` that renews its
-  `windows.rects` lease included. `spawn` is the same thread with a sink into a calloop channel,
+  (1 s) keep what is periodic. MinkaMon's `workspaces.get`, which renews its `windows.rects`
+  lease and is the only way to hear of a dragged tab, has a timer of its own (200 ms) that runs
+  only while a satellite is open (27/12/2026). `spawn` is the same thread with a sink into a calloop channel,
   for MinkaFX, whose own loop is a calloop one and takes the channel as an event source.
   `main.rs` only wires the `minka/` modules together, and the order of its `configure_*`
   calls is significant.

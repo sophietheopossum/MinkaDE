@@ -241,20 +241,12 @@ fn usage() -> ! {
 /// Opens the fork page's menu of a hundred items as the keys do: the focus on its field, then
 /// Down.
 fn open_hundred(ui: &mut anti_webui::core::Ui) {
-    use anti_webui::core::event::{KeyEvent, WindowEvent};
     let Some(input) = fork::hundred_input() else {
         return;
     };
     input.focus();
     ui.update();
-    ui.handle_event(WindowEvent::Key(KeyEvent {
-        key: Key::Named(NamedKey::ArrowDown),
-        text: None,
-        modifiers: Modifiers::default(),
-        pressed: true,
-        repeat: false,
-    }));
-    ui.update();
+    headless::press_key(ui, NamedKey::ArrowDown);
 }
 
 fn main() {

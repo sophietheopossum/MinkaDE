@@ -104,6 +104,13 @@ wgpu-hal = { git = "https://github.com/bea4dev/wgpu", rev = "ff143aeeb126dce521b
 wgpu-naga-bridge = { git = "https://github.com/bea4dev/wgpu", rev = "ff143aeeb126dce521b87f47547565c4b6a6da1e" }
 wgpu-types = { git = "https://github.com/bea4dev/wgpu", rev = "ff143aeeb126dce521b87f47547565c4b6a6da1e" }
 
+# fontique that keeps what a font query found from one query to the next: AntiWebUI's own patch, which
+# is not read from here. All four crates, or `parlance` comes twice. The same revision as its Cargo.lock.
+parley = { git = "https://github.com/bea4dev/parley", rev = "635673990cc5edf7620e4895d34d45546d559279" }
+fontique = { git = "https://github.com/bea4dev/parley", rev = "635673990cc5edf7620e4895d34d45546d559279" }
+parlance = { git = "https://github.com/bea4dev/parley", rev = "635673990cc5edf7620e4895d34d45546d559279" }
+parley_engine = { git = "https://github.com/bea4dev/parley", rev = "635673990cc5edf7620e4895d34d45546d559279" }
+
 # ShojiWM's workspace points smithay at Sophie's fork by git and patches that
 # to the smithay submodule. minka builds ShojiWM's crates from here, where
 # ShojiWM's patch table is not read, so this one does the same.
