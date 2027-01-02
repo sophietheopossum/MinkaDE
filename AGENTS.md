@@ -73,7 +73,7 @@ Each is a git submodule unless marked.
 | `MinkaLedger/` | Personal ledger: a Rust core and its AntiWebUI window. The Quickshell window it replaced (`ui/`) is still in the tree, installed no more. |
 | `MinkaSyu/` | Package updates: a window and its core. |
 | `MinkaThermal/` | Cooling watch and its load test. |
-| `MinkaFX/` | Guido-style overlay process (Rust, wgpu): snap preview, future OSDs. |
+| `MinkaFX/` | Guido-style overlay process (Rust, wgpu). Not started since 2/1/2027, when the ShojiWM config took over its snap preview; kept for future OSDs. |
 | `Proustite/` | **Shared palette**: a QML singleton and the `proustite` crate, one source for both. |
 | `MinkaLink/` | QML singleton: NDJSON IPC client for the one QML window left. QML sibling of MinkaIPC. |
 | `MinkaIPC/` | Rust client crate for the ShojiWM IPC socket and for a child process's stdio. |
