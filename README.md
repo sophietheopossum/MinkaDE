@@ -3,9 +3,8 @@
 A high-performance Wayland desktop environment built around the
 [ShojiWM](https://github.com/bea4dev/ShojiWM) compositor, with a shell
 (MinkaShell, built on AntiWebUI), a settings app (MinkaConf), a freeze-frame screenshot tool
-(MinkaShot), a system monitor (MinkaMon), a wgpu overlay process (MinkaFX),
-HDR output support, and a compositor config written in Rust and compiled
-into the compositor.
+(MinkaShot), a system monitor (MinkaMon), HDR output support, and a
+compositor config written in Rust and compiled into the compositor.
 
 This is a **preview for testers** — expect rough edges. Please report what
 breaks, along with `~/.local/state/minka/minkashell.log` and
@@ -131,4 +130,4 @@ reload).
 - Logs: compositor `~/.local/state/shoji_wm/logs/latest.log`, shell
   `~/.local/state/minka/minkashell.log`, monitor
   `~/.local/state/minka/minkamon.log`, screenshots
-  `~/.local/state/minka/minkashot.log`, overlay `/tmp/minkafx.log`.
+  `~/.local/state/minka/minkashot.log`.
