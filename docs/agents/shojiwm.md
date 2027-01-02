@@ -76,8 +76,9 @@ env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$HOME/.cache/claude-builds/xdg-test \
   `maximized` and `minimized` flags — the only way to observe focus from outside, since
   the compositor logs focus changes at `debug!` only. Read in a loop: the server drops a
   half-closed connection, so a bare `socat` often returns nothing. Methods are registered
-  in the Rust config's `minka/workspace_ipc.rs` (`server.handle_with_client` and
-  `ipc.command`; `settings.*` in `minka/settings.rs`); there is no `windows.list`.
+  in the Rust config: upstream's (`workspaces.*`, `windows.activate`) in `main.rs`'s `setup_ipc`,
+  hers (the other `windows.*`, `debug.geometry`) in `minka/window_ipc.rs`, `settings.*` in
+  `minka/settings.rs`; there is no `windows.list`.
   `outputs.get` (`minka/displays.rs`) gives the outputs as MinkaConf's displays page reads
   them, and `displays.try` / `displays.keep` / `displays.undo` (`minka/tentative.rs`) hold a
   display change on trial, which is undone at its deadline unless it is kept, or when the
@@ -95,8 +96,15 @@ env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$HOME/.cache/claude-builds/xdg-test \
   lease and is the only way to hear of a dragged tab, has a timer of its own (200 ms) that runs
   only while a satellite is open (27/12/2026). `spawn` is the same thread with a sink into a calloop channel,
   for MinkaFX, whose own loop is a calloop one and takes the channel as an event source.
-  `main.rs` only wires the `minka/` modules together, and the order of its `configure_*`
-  calls is significant.
+  **Her config is a patch on bea4dev's example** (1/1/2027, her wish): `main.rs` is his file with
+  her changes made in place, and `minka/` holds only what his config has nothing like. Change
+  something he also does in `main.rs`, where he does it, and leave his lines, names and order
+  alone otherwise, so that his next change still merges. The order of the calls in `setup()` is
+  significant.
+  **The config draws the snap preview itself** (2/1/2027, her pick): bea4dev's `snap_preview.rs`, with
+  MinkaFX's colours and radius. It repaints only the box, in the window's own frame, where MinkaFX
+  repainted and blurred the whole output a frame later. Do not start MinkaFX beside it while MinkaFX
+  still answers `snap.preview`, or there are two boxes.
 - **Session logs in `~/.local/state/shoji_wm/logs` (`latest.log`) are UTC**, while
   `journalctl` and `ls` show local time. Comparing them without converting has produced hours
   of phantom timeline. `$SHOJI_LOG_DIR` overrides the directory. Builds without commit
@@ -127,12 +135,22 @@ env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$HOME/.cache/claude-builds/xdg-test \
 
 ### Before syncing ShojiWM with upstream
 
+- **Never cherry-pick (backport) single upstream commits** (Sophie, 31/12/2026). Rebase onto upstream,
+  or merge the relevant branch whole. Her main had copies of seven of bea4dev's commits, and each one
+  stopped the next rebase with conflicts although upstream already had it.
+- **Changes bea4dev makes to his example's `main.rs`** merge into hers since 1/1/2027, when hers became a
+  patch on his file. The commits that built up her config were folded into four at the top of her main that
+  day (config, wobbly windows, scenario tests, library crate), so a rebase carries his changes along;
+  before, they were lost when `add the minka config to the rust example` was resolved to hers. What hers
+  leaves out on purpose (the title bar, the lid policy, fcitx, shoji-bar-3's keys, the cross-monitor tile
+  keys, Super+Shift+D) conflicts when he changes it: keep it out.
 - **Keep our fix for the menu freeze when merging.** Upstream commit `83e1127e` (part of PR #221),
   which `main` has, makes the keyboard-focus hook read the pointer while smithay still holds the
   pointer's lock, so an app that closes its own menu could freeze the whole compositor. `ed9b7271`
   (19/11/2026) fixes it here by waiting for an idle callback before a pointer lock is taken back.
-  Upstream still has the unfixed code (e267bd14, 25/12/2026), and bea4dev has not been told. Found
-  by reading; nobody has reproduced it.
+  Upstream fixed it its own way on 28/12/2026 (`606bee42`, PR #252, whose author had met the freeze,
+  then `2bcf942d`). Keep one of the two, not both: they change the same functions. Ours lets go of a
+  lock at once and delays only taking it back. Their test is worth having.
 - **A plain rebase drops merge commits.** `acce509d` (the shoji-island merge of 5/11/2026) holds
   hand-made conflict resolutions in `handlers/compositor.rs` and `input.rs`.
 - **The running compositor reads shaders and icons from this checkout**, and upstream moved some
