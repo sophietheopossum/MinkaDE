@@ -423,8 +423,8 @@ class Install(Checkout):
         # the compositor GPU's Vulkan drivers.
         self.assertRegex(wrapper, r"(?m)^export ANTIWEBUI_VULKAN_DRIVERS=all$")
         named = set(re.findall(r"/usr/[\w./-]+", wrapper))
-        with open(os.path.join(RUST_CONFIG, "minka/session.rs")) as session_rs:
-            config = session_rs.read()
+        with open(os.path.join(RUST_CONFIG, "main.rs")) as main_rs:
+            config = main_rs.read()
         named |= set(re.findall(r'\$\{MINKA_\w+:-(/usr/[^}"\\]+)\}', config))
         # What it execs by its full path, such as minka-keep.
         named |= set(re.findall(r'"exec (/usr/[\w./-]+)', config))

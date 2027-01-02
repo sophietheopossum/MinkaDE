@@ -98,7 +98,7 @@ fi
 # because of that must not be started again. Its socket going is not enough
 # to tell: a compositor that crashes (or aborts on its watchdog) leaves the
 # socket file behind. But the session starts this script as the compositor's
-# own child (session.rs execs it, or a launcher that execs it), so being
+# own child (the config execs it, or a launcher that execs it), so being
 # handed to another parent means the compositor has died.
 case "${WAYLAND_DISPLAY:-wayland-0}" in
     /*) SOCKET="${WAYLAND_DISPLAY}" ;;
