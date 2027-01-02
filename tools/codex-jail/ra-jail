@@ -23,4 +23,9 @@ here=$(dirname "$(readlink -f "$0")")
 case "${1:-}" in
     --version | -V | --help | -h) exec /usr/bin/rust-analyzer "$@" ;;
 esac
-exec "$here/codex-jail" --run --offline --superproject --quiet --no-limit -- /usr/bin/rust-analyzer "$@"
+# rust-analyzer's allocator (jemalloc) keeps freed memory for later; this hands
+# it back at once: 4.7 GB became 4.3 with MinkaDE's projects open (26/12/2026).
+# Set here, after the jail, because the jail starts with an empty environment.
+exec "$here/codex-jail" --run --offline --superproject --quiet --no-limit -- \
+    /usr/bin/env _RJEM_MALLOC_CONF=narenas:2,dirty_decay_ms:0,muzzy_decay_ms:0 \
+    /usr/bin/rust-analyzer "$@"

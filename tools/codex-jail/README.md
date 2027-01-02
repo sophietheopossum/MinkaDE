@@ -49,7 +49,8 @@ any agent that edits the checkout, jailed or not.
 
 `ra-jail` is `codex-jail --run --offline --superproject --quiet -- rust-analyzer`: the same
 jail, without Codex and its login, with no network at all, around the outermost repository (a
-crate in a submodule is built from the workspace above it). What rust-analyzer runs can write
+crate in a submodule is built from the workspace above it). It also tells rust-analyzer's
+allocator to give freed memory back at once (`_RJEM_MALLOC_CONF`). What rust-analyzer runs can write
 the repository and its `target/`, read cargo's home, and reach nothing else.
 
 It is for a rust-analyzer started by lspmux, which starts the server in the workspace's
